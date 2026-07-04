@@ -68,9 +68,13 @@ dist/
 secrets.json
 data/users.json
 
-# ── Internal notes (not for public repo) ─────────────────────────────
+# ── LOCAL ONLY — never push to GitHub (strict rule) ──────────────────
+# docs, CLAUDE.md, and the .claude/ folder stay on local disk + git only,
+# and must never be published to the public GitHub repo.
 *prompt*.txt
-docs/V2_DASHBOARD_BRIEF.md
+docs/
+CLAUDE.md
+.claude/
 .mac_original
 
 # ── Testing / coverage ────────────────────────────────────────────────
