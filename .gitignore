@@ -1,0 +1,129 @@
+# ── Python cache ─────────────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# ── Virtual environments ──────────────────────────────────────────────
+venv/
+env/
+.venv/
+.env
+
+# ── OS junk ──────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Logs and temp files ───────────────────────────────────────────────
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+
+# ── Scan output files (generated at runtime) ─────────────────────────
+report.txt
+records/
+*.txt.scan
+
+# ── Runtime data (pre-S7 location — do not commit) ───────────────────
+# S7 #4 moved runtime writes to the OS user-data dir (%APPDATA%\Argus,
+# ~/.local/share/argus), so nothing is written here any more. These rules stay
+# because the legacy tree is left in place as a migration source and a
+# fallback — and because an old checkout still has real scan history sitting in
+# it. Removing them would let exactly the data Phase 0 purged be committed again.
+data/records/
+data/database/
+data/exports/
+data/logs/
+# Keep directory markers and the vuln DB
+!data/records/.gitkeep
+!data/database/.gitkeep
+!data/exports/.gitkeep
+!data/logs/.gitkeep
+!data/vuln_database.json
+# Synced NVD/CISA-KEV feed (downloaded via `argus sync-vulns`, can be large)
+data/vuln_feed/
+
+# ── Self-hosted vendor assets ──────────────────────────────────────────
+# frontend/static/vendor/ is tracked in git (Session 5 Phase 7 decision) so a
+# fresh clone is fully styled/functional with no setup step.
+# `scripts/fetch_vendor.py` remains useful for bumping a vendored library's
+# version, but is optional, not required.
+#
+# fonts/, icons/, images/ are separate, currently-empty placeholder
+# directories (nothing vendored into them yet) — kept gitignored so only
+# their .gitkeep tracks, same as before.
+frontend/static/fonts/
+frontend/static/icons/
+frontend/static/images/
+!frontend/static/fonts/.gitkeep
+!frontend/static/icons/.gitkeep
+!frontend/static/images/.gitkeep
+
+# ── Frontend build (dev-time only) ────────────────────────────────────
+# The React graph under frontend/graph/ is the project's only build step, and
+# it runs on a developer's machine, never at runtime. Its output is a single
+# plain file at frontend/static/vendor/graph/graph.js — unlike the vendor
+# assets above, this one is *generated*, not fetched, so tracking it would
+# commit a machine-specific build artifact. Run `npm run build` after cloning
+# (a missing bundle is non-fatal — the rest of the page still works). See
+# frontend/graph/README.md.
+node_modules/
+frontend/graph/.vite/
+frontend/static/vendor/graph/
+
+# ── Build artifacts ───────────────────────────────────────────────────
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# ── IDE files ─────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.iml
+
+# ── Sensitive files ───────────────────────────────────────────────────
+*.key
+*.pem
+*.crt
+*.env
+secrets.json
+data/users.json
+
+# ── LOCAL ONLY — never push to GitHub (strict rule) ──────────────────
+# docs/, CLAUDE.md and .claude/ stay on local disk + the private dev branch
+# only, and must never be published to the public GitHub repo.
+#
+# docs/ (and .claude/) are already tracked on the dev branch, and ignore rules
+# never untrack a tracked file, so listing them here changes nothing there.
+# What it does: on the public `release` branch, built from an empty index,
+# `git add -A` skips them.
+docs/
+# Dev diary + working agreement: tracked on the dev branch, never published.
+CHANGELOG.md
+TODO.md
+PREREQUISITE.md
+*prompt*.txt
+CLAUDE.md
+.claude/
+.mac_original
+# Working buffer: the spec for the phase currently being built. Local-only and
+# deliberately disposable — the durable record of *why* a phase is shaped the
+# way it is belongs in docs/ (see the note above about docs/ once being
+# gitignored). Nothing here should be the only copy of anything that matters.
+build
+
+# ── Testing / coverage ────────────────────────────────────────────────
+.coverage
+htmlcov/
+.pytest_cache/
+
+# ── Binary / archive ─────────────────────────────────────────────────
+*.bin
+*.exe
+*.dll
+*.zip

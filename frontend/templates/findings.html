@@ -1,0 +1,251 @@
+{% extends "base.html" %}
+{% block title %}Findings{% endblock %}
+
+{#- S8 P5. Every issue in the project, worst first, with a state that survives
+    a rescan.
+
+    ONE ROW PER FINDING, NOT PER OBSERVATION. A host scanned eight times with
+    the same open telnet port is one row here, seen eight times — see
+    `get_all_findings`. What each row shows is the finding's most recent
+    observation, because severity and CVSS change as the feed updates and the
+    latest reading is the one to act on.
+
+    The evidence pane is a native <details>, not a JS panel, for the same reason
+    the table sorts client-side over server-rendered rows: with JavaScript off
+    the page still lists every finding and every pane still opens. The only
+    thing JS adds is re-ordering and filtering. -#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Findings</h1>
+    <p class="page-subtitle">
+      Every issue
+      {% if scoped_project %}in {{ scoped_project.name }}{% else %}across your scans{% endif %},
+      worst first. Resolving one keeps it resolved through the next scan.
+    </p>
+  </div>
+  <a class="btn btn-primary" href="/scan">
+    <i class="bi bi-radar me-1" aria-hidden="true"></i>New Scan
+  </a>
+</div>
+
+{% if findings %}
+<div class="toolbar" id="findingsToolbar">
+  {#- Server-rendered counts, so the numbers are correct before any JS runs.
+      `bucket` rather than `state`: "confirmed" is not a state a finding can be
+      in — it is an open finding that a probe verified — so the segmented
+      control groups by what the operator is looking for, not by the column. -#}
+  <div class="seg" role="group" aria-label="Filter findings">
+    <button type="button" class="{% if active_filter == 'all' %}active{% endif %}" data-bucket="all">
+      All <span class="count">{{ counts.all }}</span>
+    </button>
+    <button type="button" class="{% if active_filter == 'open' %}active{% endif %}" data-bucket="open">
+      Open <span class="count">{{ counts.open }}</span>
+    </button>
+    <button type="button" class="{% if active_filter == 'confirmed' %}active{% endif %}" data-bucket="confirmed">
+      Confirmed <span class="count">{{ counts.confirmed }}</span>
+    </button>
+    <button type="button" class="{% if active_filter == 'resolved' %}active{% endif %}" data-bucket="resolved">
+      Resolved <span class="count">{{ counts.resolved }}</span>
+    </button>
+  </div>
+
+  <label class="filter-box">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <span class="visually-hidden">Filter findings by name, host or CVE</span>
+    <input type="search" id="findingFilter" autocomplete="off"
+           value="{{ query }}" placeholder="Filter by finding, host or CVE…" />
+  </label>
+</div>
+
+{#- Stale findings are surfaced, never auto-resolved: Argus cannot tell "fixed"
+    from "the host was down when we looked", and closing them automatically
+    would claim it can. -#}
+{% if counts.stale %}
+<p class="notice notice-info" role="status">
+  <i class="bi bi-clock-history" aria-hidden="true"></i>
+  {{ counts.stale }} open finding{{ '' if counts.stale == 1 else 's' }}
+  {{ 'was' if counts.stale == 1 else 'were' }} not seen by the most recent scan of
+  {{ 'its' if counts.stale == 1 else 'their' }} host. That may mean fixed, or may
+  mean the service was simply not answering — they are left open for you to judge.
+</p>
+{% endif %}
+
+<div class="table-wrap">
+  <table class="projects-table findings-table" id="findingsTable">
+    <thead>
+      <tr>
+        <th class="is-sorted" data-default-sort="asc">
+          <button type="button" class="th-sort" data-sort="sev" data-type="num">
+          Severity <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th><button type="button" class="th-sort" data-sort="name" data-type="text">
+          Finding <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th><button type="button" class="th-sort" data-sort="host" data-type="text">
+          Host <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th><button type="button" class="th-sort" data-sort="service" data-type="text">
+          Service <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th>State</th>
+        <th class="num"><button type="button" class="th-sort" data-sort="seen" data-type="text">
+          Age <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for f in findings %}
+      {#- `data-sev` is the rank, not the label: sorting on the word puts
+          "Critical" after "High" alphabetically, which is the wrong order for
+          the one column this page exists to rank by. `data-seen` is the raw ISO
+          timestamp for the same reason — the visible cell is formatted for
+          reading and sorts into nonsense as text. -#}
+      <tr data-bucket="{{ 'resolved' if not f.is_open else ('confirmed' if f.confirmed else 'open') }}"
+          data-state="{{ f.state }}"
+          data-name="{{ f.name | lower }}"
+          data-host="{{ f.host | lower }}"
+          data-service="{{ (f.service or '') | lower }}"
+          data-cve="{{ (f.cve or '') | lower }}"
+          data-sev="{{ f.sev_rank }}"
+          data-seen="{{ f.first_seen or '' }}"
+          {#- A server-side `filter=` hides rows in the markup, so the page
+              arrives already filtered rather than painting everything and
+              removing some after load. -#}
+          {% if (active_filter == 'open' and not f.is_open)
+             or (active_filter == 'resolved' and f.is_open)
+             or (active_filter == 'confirmed' and not (f.is_open and f.confirmed)) %}class="d-none"{% endif %}>
+        <td>
+          {#- The same `pill-sev-*` scale the host detail pane uses. "Unrated"
+              is its own class, not a green one: the feed not rating a finding
+              is not evidence it is harmless. -#}
+          <span class="pill pill-sev-{{ f.severity_class }}">
+            {{ f.severity or 'Unrated' }}
+          </span>
+          {% if f.cvss %}<span class="cvss-note">{{ f.cvss }}</span>{% endif %}
+        </td>
+        <td>
+          <details class="finding-detail">
+            <summary>
+              <span class="finding-name">{{ f.name }}</span>
+              {% if f.confirmed %}
+              <span class="tag tag-confirmed" title="Verified by a probe, not inferred from a banner">Confirmed</span>
+              {% else %}
+              <span class="tag tag-potential" title="Inferred from a service banner — may be wrong">Potential</span>
+              {% endif %}
+              {% if f.kev %}<span class="tag tag-kev" title="CISA Known Exploited Vulnerabilities">KEV</span>{% endif %}
+              {% if f.stale %}
+              <span class="tag tag-stale" title="Not seen by the most recent scan of this host">Not in latest scan</span>
+              {% endif %}
+            </summary>
+
+            <div class="finding-pane">
+              {% if f.cve %}<div class="finding-cve">{{ f.cve }}{% if f.cvss %} · CVSS {{ f.cvss }}{% endif %}</div>{% endif %}
+              {% if f.description %}<p class="finding-body">{{ f.description }}</p>{% endif %}
+
+              <dl class="finding-facts">
+                <div><dt>First seen</dt><dd>{{ f.first_seen | dt }}</dd></div>
+                <div><dt>Last seen</dt><dd>{{ f.last_seen | dt }}</dd></div>
+                <div><dt>Times seen</dt><dd>{{ f.times_seen }}</dd></div>
+                <div><dt>Evidence</dt>
+                  {#- Links to the LATEST scan that saw it, so the scan it opens
+                      still contains the finding. -#}
+                  <dd><a href="/scans/{{ f.scan_id }}">Scan #{{ f.scan_id }}</a></dd></div>
+              </dl>
+
+              {% if not f.confirmed %}
+              {#- Carried verbatim from the dashboard and host detail. Same
+                  claim, same words, on purpose: three pages phrasing the same
+                  caveat differently is how one of them ends up softer than the
+                  truth. -#}
+              <p class="panel-caveat">
+                <i class="bi bi-info-circle" aria-hidden="true"></i>
+                Potential findings are inferred from service banners and can be wrong — a
+                patched service often still advertises its original version. Confirm before acting.
+              </p>
+              {% endif %}
+
+              {% if f.state == 'resolved' %}
+              <div class="finding-resolved-note">
+                Resolved {{ f.resolved_at | dt }}{% if f.note %} — {{ f.note }}{% endif %}
+              </div>
+              {% endif %}
+
+              {#- A form per row rather than one form with JS: this posts and
+                  redirects with JavaScript off, which is the rule every
+                  mutation on this site follows. -#}
+              <form class="finding-state-form" method="post"
+                    action="/findings/{{ f.identity_key }}/state">
+                <input type="hidden" name="next" value="/findings" />
+                <input type="hidden" name="host" value="{{ f.host }}" />
+                <input type="hidden" name="port" value="{{ f.port if f.port is not none else '' }}" />
+                <input type="hidden" name="name" value="{{ f.name }}" />
+                {% if f.is_open %}
+                <input type="hidden" name="state" value="resolved" />
+                <label class="visually-hidden" for="note-{{ loop.index }}">Why is this resolved?</label>
+                <input class="finding-note-input" id="note-{{ loop.index }}" type="text" name="note"
+                       maxlength="200" placeholder="Optional: what fixed it…" />
+                <button type="submit" class="btn btn-sm btn-secondary">
+                  <i class="bi bi-check-lg me-1" aria-hidden="true"></i>Mark resolved
+                </button>
+                {% else %}
+                <input type="hidden" name="state" value="open" />
+                <button type="submit" class="btn btn-sm btn-ghost">
+                  <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>Reopen
+                </button>
+                {% endif %}
+              </form>
+            </div>
+          </details>
+        </td>
+        <td><a href="/hosts/{{ f.host | urlencode }}">{{ f.host }}</a></td>
+        {#- Service and port read as one thing ("telnet:23"), coloured by the
+            same `service_risk` classifier the dashboard's exposure list and the
+            host pane use — telnet must look identical on all three. -#}
+        <td class="svc-cell">
+          {% if f.service %}
+          <span class="svc-chip svc-risk-{{ f.service_class }}">{{ f.service }}</span>
+          {% endif %}
+          {% if f.port is not none %}<span class="svc-port">:{{ f.port }}</span>{% endif %}
+          {% if not f.service and f.port is none %}<span class="zero">—</span>{% endif %}
+        </td>
+        <td>
+          {% if f.is_open %}
+          <span class="pill pill-state-open">Open</span>
+          {% else %}
+          <span class="pill pill-state-resolved">Resolved</span>
+          {% endif %}
+        </td>
+        {#- Age is measured from FIRST seen: how long this problem has been
+            present, which is the number that matters, not how recently a scan
+            happened to look at it. -#}
+        <td class="when">{{ f.first_seen | dt }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<p class="filter-empty d-none" id="findingsFilterEmpty">
+  No finding matches that filter.
+</p>
+
+{% else %}
+{#- Empty state. Deliberately does NOT say "you are secure": no findings means
+    the scans that ran exposed nothing Argus recognises, which is a much smaller
+    claim and the only true one. -#}
+<div class="surface empty-state">
+  <div class="empty-state-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></div>
+  <h3 class="empty-state-title">
+    {% if scoped_project %}No findings in {{ scoped_project.name }}{% else %}No findings yet{% endif %}
+  </h3>
+  <p class="empty-state-body">
+    Nothing scanned so far has exposed a service Argus recognises as vulnerable.
+    That is not proof the network is clean — it means the ports that were scanned
+    showed nothing known.
+    {% if scoped_project %}
+    Findings in other projects are not counted here — switch projects to see them.
+    {% endif %}
+  </p>
+  <a class="btn btn-primary btn-sm" href="/scan">
+    <i class="bi bi-radar me-1" aria-hidden="true"></i>Run a scan
+  </a>
+</div>
+{% endif %}
+{% endblock %}

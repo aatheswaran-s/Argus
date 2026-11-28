@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "argus"
+version = "3.0.0"
+description = "Argus — Network Scanner & Security Dashboard"
+readme = "README.md"
+authors = [{ name = "Aatheswaran S" }]
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Security",
+    "Topic :: System :: Networking",
+]
+dependencies = [
+    "requests>=2.28",
+    "packaging>=23.0",
+]
+
+[project.optional-dependencies]
+web = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+]
+decoy = [
+    "scapy>=2.5",
+]
+# Encryption at rest: per-user SQLCipher databases (sqlcipher3 ships prebuilt
+# wheels for Windows, macOS and Linux) plus AES-GCM field encryption and Argon2
+# key derivation. Optional so a plaintext install stays dependency-light.
+crypto = [
+    "cryptography>=42.0",
+    "argon2-cffi>=23.1",
+    "sqlcipher3>=0.6",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "httpx>=0.27",  # FastAPI TestClient
+]
+
+[project.scripts]
+argus = "backend.cli.main:main"
+
+[project.urls]
+Homepage = "https://github.com/aatheswaran-s/Argus"
+Repository = "https://github.com/aatheswaran-s/Argus"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["backend*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"
+
+[tool.coverage.run]
+source = ["backend"]
+omit = ["tests/*", "backend/api/*"]

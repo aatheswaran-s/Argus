@@ -1,0 +1,540 @@
+{% extends "base.html" %}
+{% block title %}Help{% endblock %}
+
+{#
+  Help page — S7 Phase 6 #18.
+
+  Rewritten from the 1,044-line left-nav doc site. Two things were wrong with
+  it, and only one was content:
+
+  1. Its ~40 custom classes (.help-nav, .help-panel, .help-tip-box, .help-table,
+     .help-grid …) had NO definition anywhere in frontend/. The page had been
+     shipping as unstyled HTML.
+  2. The copy described an app that no longer exists — "Argus v2.0", the
+     Chart.js dashboard charts P5 #2 deleted, and no mention of accounts or
+     encryption at all.
+
+  Structure is <details>/<summary> so the page works with JavaScript off:
+  search degrades to a plain browsable list rather than an empty screen. The
+  `bi-*` icon names are deliberate and current — lucide.css maps Lucide onto
+  those class names (P4 #13), so they are the icon API, not leftovers.
+
+  Every flag, format and refusal string below was read from shipped code
+  (`argus --help`, EXPORT_FORMATS, raw_socket_refusal()) rather than carried
+  forward from the old text.
+#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Help</h1>
+    <p class="page-subtitle">Search the reference, or browse the topics below.</p>
+  </div>
+</div>
+
+<div class="help-search-shell">
+  <div class="help-search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    {# data-owns-slash-key: app.js binds `/` to the topbar scan search on every
+       page (P5 #15). On this page that is the wrong box, so app.js stands down
+       and the handler below takes the key instead. #}
+    <input class="help-search-input" id="helpSearch" type="search"
+           data-owns-slash-key autocomplete="off" spellcheck="false"
+           placeholder="Search help — try &ldquo;syn&rdquo;, &ldquo;export&rdquo;, &ldquo;password&rdquo;&hellip;"
+           aria-label="Search help topics" aria-describedby="helpStatus" />
+    <span class="help-search-hint"><kbd class="help-key">/</kbd> to focus</span>
+  </div>
+
+  <div class="help-meta">
+    <span id="helpStatus" role="status" aria-live="polite">7 topics</span>
+    <span class="help-keyhelp">
+      <kbd class="help-key">&uarr;</kbd><kbd class="help-key">&darr;</kbd> move
+      <kbd class="help-key">&crarr;</kbd> open
+      <kbd class="help-key">Esc</kbd> clear
+    </span>
+  </div>
+</div>
+
+<div class="help-chips" role="group" aria-label="Filter by area">
+  <button class="help-chip" type="button" data-filter="all" aria-pressed="true">All</button>
+  <button class="help-chip" type="button" data-filter="pages" aria-pressed="false">Pages</button>
+  <button class="help-chip" type="button" data-filter="scanning" aria-pressed="false">Scanning</button>
+  <button class="help-chip" type="button" data-filter="accounts" aria-pressed="false">Accounts &amp; data</button>
+  <button class="help-chip" type="button" data-filter="reference" aria-pressed="false">Reference</button>
+</div>
+
+<div class="help-topics" id="helpTopics">
+
+  {# ── Dashboard ──────────────────────────────────────────────────── #}
+  <details class="help-topic" data-area="pages"
+           data-keywords="dashboard home posture severity needs attention exposure risk overview stats">
+    <summary class="help-topic-head">
+      <span class="help-topic-ico" aria-hidden="true"><i class="bi bi-grid-1x2"></i></span>
+      <span class="help-topic-titles">
+        <span class="help-topic-name">Dashboard</span>
+        <span class="help-topic-sub">What needs your attention, ranked by risk</span>
+      </span>
+      <i class="bi bi-chevron-right help-topic-caret" aria-hidden="true"></i>
+    </summary>
+    <div class="help-topic-body">
+      <h3 class="help-h3">Posture strip</h3>
+      <p>The top of the page leads with one figure &mdash; the number of hosts carrying
+        findings &mdash; followed by a severity stripe and three supporting metrics. The
+        stripe is proportional: a wide red band means critical findings dominate, not
+        that there are many findings.</p>
+
+      <h3 class="help-h3">Needs attention</h3>
+      <p>Ranked by <strong>risk, not recency</strong>. A critical finding from last week
+        sits above a clean scan from an hour ago. This is the deliberate difference from
+        the old dashboard, which only ever showed you the newest thing.</p>
+
+      <h3 class="help-h3">Exposure</h3>
+      <p>Services reachable across everything you have scanned, coloured by how risky
+        that service is to expose. Remote-access services rank above a web port.</p>
+
+      <div class="help-note">
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+        <p>The dashboard renders without JavaScript. There are no charts to wait on
+          &mdash; the charting library was removed because a bar chart of port numbers
+          was decoration, not information.</p>
+      </div>
+    </div>
+  </details>
+
+  {# ── New scan ───────────────────────────────────────────────────── #}
+  <details class="help-topic" data-area="scanning"
+           data-keywords="new scan run target ports timeout threads aggressive recon ping decoy syn stealth mac spoof filtered admin npcap privileges elevated raw socket vulnerability cve">
+    <summary class="help-topic-head">
+      <span class="help-topic-ico is-scan" aria-hidden="true"><i class="bi bi-radar"></i></span>
+      <span class="help-topic-titles">
+        <span class="help-topic-name">New scan</span>
+        <span class="help-topic-sub">Targets, port ranges, and the four scan modes</span>
+      </span>
+      <i class="bi bi-chevron-right help-topic-caret" aria-hidden="true"></i>
+    </summary>
+    <div class="help-topic-body">
+      <h3 class="help-h3">Basic options</h3>
+      <dl class="help-rows">
+        <div class="help-row"><dt>Target</dt>
+          <dd>An IP address or hostname. Your gateway (<code>192.168.1.1</code>) is a
+            useful first scan.</dd></div>
+        <div class="help-row"><dt>Ports</dt>
+          <dd>A range (<code>1-1024</code>) or a list (<code>80,443,8080</code>).
+            Defaults to <code>1-1024</code>.</dd></div>
+        <div class="help-row"><dt>Timeout</dt>
+          <dd>Seconds to wait per connection. Default <code>1.0</code>. Lower is faster
+            and less reliable.</dd></div>
+        <div class="help-row"><dt>Threads</dt>
+          <dd>Parallel probes. Default <code>100</code>.</dd></div>
+        <div class="help-row"><dt>Aggressive</dt>
+          <dd>A preset, not a mode: sets timeout to <code>0.3s</code> and threads to
+            <code>300</code>. Clicking it again restores your previous values.</dd></div>
+        <div class="help-row"><dt>Recon depth</dt>
+          <dd>Parses HTTP server and title, reads TLS certificate detail, resolves
+            reverse DNS.</dd></div>
+      </dl>
+
+      <h3 class="help-h3">Scan modes</h3>
+      <p>Three modes need raw sockets. If your host cannot provide them the cards are
+        disabled and say which half is missing &mdash; administrator rights or Npcap
+        &mdash; rather than showing one generic &ldquo;unavailable&rdquo;.</p>
+      <dl class="help-rows">
+        <div class="help-row"><dt>Stealth SYN</dt>
+          <dd>Half-open scan. The only mode that distinguishes <strong>filtered</strong>
+            from closed &mdash; silence means a firewall dropped the packet.</dd></div>
+        <div class="help-row"><dt>Decoy</dt>
+          <dd>Hides your real probes among spoofed SYNs from decoy sources.</dd></div>
+        <div class="help-row"><dt>MAC spoof</dt>
+          <dd>Changes the adapter MAC for the scan, then restores it.</dd></div>
+        <div class="help-row"><dt>Vulnerability match</dt>
+          <dd>Matches open ports and banners against the CVE feed. On by default.</dd></div>
+      </dl>
+
+      <div class="help-note is-warn">
+        <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+        <p><strong>SYN and Decoy are alternatives, not layers.</strong> Decoy hides
+          <em>connect</em> probes among spoofed SYNs, so &ldquo;both at once&rdquo;
+          describes no real scan. Turning one on turns the other off.</p>
+      </div>
+
+      <div class="help-note is-stop">
+        <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+        <p><strong>Scan only what you are authorised to scan.</strong> Port scanning
+          infrastructure you do not own or have written permission to test is illegal in
+          most jurisdictions. Argus does not check this for you.</p>
+      </div>
+    </div>
+  </details>
+
+  {# ── History ────────────────────────────────────────────────────── #}
+  <details class="help-topic" data-area="pages"
+           data-keywords="history scans list sort search delete export csv json markdown pdf print report">
+    <summary class="help-topic-head">
+      <span class="help-topic-ico" aria-hidden="true"><i class="bi bi-clock-history"></i></span>
+      <span class="help-topic-titles">
+        <span class="help-topic-name">Scan history</span>
+        <span class="help-topic-sub">Every scan you have run, and how to get it out</span>
+      </span>
+      <i class="bi bi-chevron-right help-topic-caret" aria-hidden="true"></i>
+    </summary>
+    <div class="help-topic-body">
+      <p>Lists your scans newest first. Columns sort on the underlying value, so dates
+        order chronologically rather than alphabetically. The topbar search box jumps
+        straight here.</p>
+
+      <h3 class="help-h3">Exporting</h3>
+      <p>One export control, in the same three places: history, scan detail, and the
+        report. All three export the same scan data in the same three formats.</p>
+      <dl class="help-rows">
+        <div class="help-row"><dt><code>CSV</code></dt>
+          <dd>Spreadsheet-friendly. Includes vulnerabilities.</dd></div>
+        <div class="help-row"><dt><code>JSON</code></dt>
+          <dd>Full structured record &mdash; the format to pipe into another tool.</dd></div>
+        <div class="help-row"><dt><code>Markdown</code></dt>
+          <dd>Readable report you can paste into notes or a ticket.</dd></div>
+      </dl>
+      <p>For a PDF, open the report and use your browser&rsquo;s print dialog. Argus does
+        not build PDFs itself &mdash; the print route already produces a correct
+        document, and a second generator would be a second thing to keep accurate.</p>
+    </div>
+  </details>
+
+  {# ── Network discovery ──────────────────────────────────────────── #}
+  <details class="help-topic" data-area="pages"
+           data-keywords="network discovery map graph topology arp passive ipv6 snmp upnp devices tags findings session save load capture synthetic demo table view export png svg">
+    <summary class="help-topic-head">
+      <span class="help-topic-ico is-map" aria-hidden="true"><i class="bi bi-diagram-3"></i></span>
+      <span class="help-topic-titles">
+        <span class="help-topic-name">Network discovery</span>
+        <span class="help-topic-sub">Map what is on the network, and save the capture</span>
+      </span>
+      <i class="bi bi-chevron-right help-topic-caret" aria-hidden="true"></i>
+    </summary>
+    <div class="help-topic-body">
+      <p>Discovery runs in tiers and each tier says what it could and could not do. A
+        tier that is unavailable reports why instead of quietly returning fewer hosts.</p>
+
+      <h3 class="help-h3">Working with the map</h3>
+      <dl class="help-rows">
+        <div class="help-row"><dt>Select a device</dt>
+          <dd>Opens the detail panel &mdash; ports, services, banners, and any findings
+            you have recorded.</dd></div>
+        <div class="help-row"><dt>Tags and findings</dt>
+          <dd>Your own notes against a host. They persist with the device and travel with
+            a saved session.</dd></div>
+        <div class="help-row"><dt>Toolbar</dt>
+          <dd>On the canvas, grouped by what each control does. Exports the map as PNG
+            or SVG.</dd></div>
+        <div class="help-row"><dt>Table view</dt>
+          <dd>The same devices as a sortable list, for when the map is too dense to
+            read.</dd></div>
+      </dl>
+
+      <h3 class="help-h3">Saving a session</h3>
+      <p>Save a discovery as a capture file and reload it later &mdash; the equivalent of
+        a Wireshark capture for one engagement. Deleting a discovery asks whether you
+        want to save it first.</p>
+
+      <div class="help-note is-warn">
+        <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+        <p><strong>Demo data is labelled as invented.</strong> When the map is showing
+          synthetic devices it says so, loudly and without a dismiss button. A map you
+          cannot trust is worse than no map.</p>
+      </div>
+    </div>
+  </details>
+
+  {# ── Accounts & encryption ──────────────────────────────────────── #}
+  <details class="help-topic" data-area="accounts"
+           data-keywords="account password login signup logout session timeout encryption sqlcipher database privacy isolation recovery forgot lost data at rest operator username salt">
+    <summary class="help-topic-head">
+      <span class="help-topic-ico" aria-hidden="true"><i class="bi bi-shield-lock"></i></span>
+      <span class="help-topic-titles">
+        <span class="help-topic-name">Your account and your data</span>
+        <span class="help-topic-sub">What the password protects, and what it cannot</span>
+      </span>
+      <i class="bi bi-chevron-right help-topic-caret" aria-hidden="true"></i>
+    </summary>
+    <div class="help-topic-body">
+      <p>Every operator has their own account and sees only their own scans. That
+        separation is enforced by encryption, not by a filter on a query: your data lives
+        in its own encrypted database that only your password can open.</p>
+
+      <h3 class="help-h3">What this protects</h3>
+      <dl class="help-rows">
+        <div class="help-row"><dt>Protected</dt>
+          <dd>A stolen or copied database file. Without your password it will not open
+            &mdash; not the values, and not the table names, row counts or timestamps
+            either.</dd></div>
+        <div class="help-row"><dt>Protected</dt>
+          <dd>Another operator on the same machine. Their login cannot decrypt your
+            file.</dd></div>
+        <div class="help-row"><dt>Not protected</dt>
+          <dd>A running, unlocked session. Anyone at your keyboard sees what you see. Log
+            out when you step away.</dd></div>
+        <div class="help-row"><dt>Not hidden</dt>
+          <dd>Your username. The account index has to be readable before anyone can log
+            in, so it stores usernames and salts &mdash; never passwords or keys.</dd></div>
+      </dl>
+
+      <div class="help-note is-stop">
+        <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+        <p><strong>There is no password recovery, and this is not an oversight.</strong>
+          Your password derives the key that decrypts your data. Nobody &mdash; including
+          Argus &mdash; holds a copy. Forget it and the scans are gone permanently. That
+          is what encryption means; a reset link would mean the data was never really
+          protected.</p>
+      </div>
+
+      <h3 class="help-h3">Sessions</h3>
+      <p>You stay logged in for 30 minutes of inactivity, and across closing the tab.
+        Logging out drops your key from memory immediately.</p>
+    </div>
+  </details>
+
+  {# ── CLI ────────────────────────────────────────────────────────── #}
+  <details class="help-topic" data-area="reference"
+           data-keywords="cli command line terminal argus flags options headless json pipe user add list passwd split env ARGUS_USER ARGUS_PASSPHRASE ARGUS_DATA_DIR delay output">
+    <summary class="help-topic-head">
+      <span class="help-topic-ico is-cli" aria-hidden="true"><i class="bi bi-terminal"></i></span>
+      <span class="help-topic-titles">
+        <span class="help-topic-name">Command line</span>
+        <span class="help-topic-sub">Every flag the scanner accepts</span>
+      </span>
+      <i class="bi bi-chevron-right help-topic-caret" aria-hidden="true"></i>
+    </summary>
+    <div class="help-topic-body">
+<pre class="help-pre"><code><span class="c"># Scan a host, default ports 1-1024</span>
+argus 192.168.1.1
+
+<span class="c"># Specific ports, aggressive preset, vulnerability report</span>
+argus 192.168.1.1 -p 80,443,8080 --aggressive -v
+
+<span class="c"># Stealth SYN scan — needs admin + Npcap, refuses cleanly without them</span>
+argus 192.168.1.1 -S
+
+<span class="c"># Machine-readable output for piping</span>
+argus 192.168.1.1 --json</code></pre>
+
+      <h3 class="help-h3">Scanning flags</h3>
+      <dl class="help-rows">
+        <div class="help-row"><dt><code>-p, --ports</code></dt>
+          <dd>Port range or list. Default <code>1-1024</code>.</dd></div>
+        <div class="help-row"><dt><code>-t, --timeout</code></dt>
+          <dd>Connection timeout in seconds. Default <code>1.0</code>.</dd></div>
+        <div class="help-row"><dt><code>-T, --threads</code></dt>
+          <dd>Thread count. Default <code>100</code>.</dd></div>
+        <div class="help-row"><dt><code>--delay</code></dt>
+          <dd>Per-thread probe delay. Slower, quieter against an IDS.</dd></div>
+        <div class="help-row"><dt><code>--ping-check</code></dt>
+          <dd>Ping first; abort if the host is unreachable.</dd></div>
+        <div class="help-row"><dt><code>--aggressive</code></dt>
+          <dd>Preset: timeout <code>0.3s</code>, threads <code>300</code>.</dd></div>
+        <div class="help-row"><dt><code>--recon</code></dt>
+          <dd>HTTP server and title, TLS certificate detail, reverse DNS.</dd></div>
+        <div class="help-row"><dt><code>-S, --syn</code></dt>
+          <dd>Stealth SYN scan. Reports open, closed and filtered separately.</dd></div>
+        <div class="help-row"><dt><code>-D, --decoy [NUM]</code></dt>
+          <dd>Decoy scan. Default 5 decoys.</dd></div>
+        <div class="help-row"><dt><code>-m, --mac [VENDOR]</code></dt>
+          <dd>Spoof the MAC. Omit the vendor for a random address.</dd></div>
+        <div class="help-row"><dt><code>-r, --restore-mac</code></dt>
+          <dd>Restore the original MAC after the scan.</dd></div>
+        <div class="help-row"><dt><code>-v, --vuln-scan</code></dt>
+          <dd>Write a vulnerability report for open ports.</dd></div>
+        <div class="help-row"><dt><code>--no-vulns</code></dt>
+          <dd>Skip per-port CVE matching. Faster.</dd></div>
+        <div class="help-row"><dt><code>-o, --output</code></dt>
+          <dd>Custom path for the vulnerability report.</dd></div>
+        <div class="help-row"><dt><code>--json</code></dt>
+          <dd>JSON to stdout, suppressing all other output.</dd></div>
+      </dl>
+
+      <h3 class="help-h3">Account commands</h3>
+      <dl class="help-rows">
+        <div class="help-row"><dt><code>argus user add</code></dt>
+          <dd>Create an operator account.</dd></div>
+        <div class="help-row"><dt><code>argus user list</code></dt>
+          <dd>List accounts.</dd></div>
+        <div class="help-row"><dt><code>argus user passwd</code></dt>
+          <dd>Change a password. Re-keys the encrypted database as part of the
+            change.</dd></div>
+        <div class="help-row"><dt><code>argus user split</code></dt>
+          <dd>Migrate an older shared database into per-operator encrypted files.</dd></div>
+      </dl>
+
+      <div class="help-note">
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+        <p>For headless runs set <code>ARGUS_USER</code> and
+          <code>ARGUS_PASSPHRASE</code>, otherwise Argus prompts for the password
+          interactively.</p>
+      </div>
+    </div>
+  </details>
+
+  {# ── Troubleshooting ────────────────────────────────────────────── #}
+  <details class="help-topic" data-area="reference"
+           data-keywords="faq questions troubleshooting why disabled greyed out no results slow admin elevated npcap filtered lost password data location appdata missing scans">
+    <summary class="help-topic-head">
+      <span class="help-topic-ico" aria-hidden="true"><i class="bi bi-patch-question"></i></span>
+      <span class="help-topic-titles">
+        <span class="help-topic-name">Troubleshooting</span>
+        <span class="help-topic-sub">Common questions, answered honestly</span>
+      </span>
+      <i class="bi bi-chevron-right help-topic-caret" aria-hidden="true"></i>
+    </summary>
+    <div class="help-topic-body">
+      <dl class="help-rows">
+        <div class="help-row"><dt>Scan modes are greyed out</dt>
+          <dd>SYN, Decoy and MAC spoof need raw sockets. The card says which half is
+            missing &mdash; <em>&ldquo;Requires administrator privileges &mdash; relaunch
+            Argus elevated&rdquo;</em> on Windows, or a prompt to install Npcap. Argus
+            will not silently fall back to a connect scan.</dd></div>
+        <div class="help-row"><dt>A port shows as filtered</dt>
+          <dd>Something dropped the packet without replying &mdash; usually a firewall.
+            Only a SYN scan can tell this apart from closed; a connect scan sees both as
+            &ldquo;no&rdquo;.</dd></div>
+        <div class="help-row"><dt>The scan found nothing</dt>
+          <dd>The host may be up but firewalled, or the ports you chose are genuinely
+            closed. Try <code>--ping-check</code> to confirm the host answers at
+            all.</dd></div>
+        <div class="help-row"><dt>I forgot my password</dt>
+          <dd>The data is unrecoverable. Your password derives the decryption key and no
+            copy exists anywhere. You can create a new account, but the old scans cannot
+            be read again.</dd></div>
+        <div class="help-row"><dt>Where is my data stored?</dt>
+          <dd>Outside the install folder, in your OS user-data directory &mdash;
+            <code>%APPDATA%\Argus</code> on Windows,
+            <code>~/.local/share/argus</code> elsewhere. Override it with
+            <code>ARGUS_DATA_DIR</code>.</dd></div>
+        <div class="help-row"><dt>Another operator&rsquo;s scans are missing</dt>
+          <dd>Working as intended. Each account has its own encrypted database and cannot
+            read another&rsquo;s &mdash; there is no shared view and no administrator
+            override.</dd></div>
+      </dl>
+    </div>
+  </details>
+
+</div>
+
+<div class="help-empty help-hidden" id="helpEmpty">
+  <p>No topic matches <span class="help-empty-q" id="helpEmptyQ"></span>.</p>
+  <p class="mb-0" style="font-size:14px;">Try a shorter word, or browse the topics with
+    the filters above.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  "use strict";
+
+  var q      = document.getElementById("helpSearch");
+  var empty  = document.getElementById("helpEmpty");
+  var emptyQ = document.getElementById("helpEmptyQ");
+  var status = document.getElementById("helpStatus");
+  var topics = Array.prototype.slice.call(document.querySelectorAll(".help-topic"));
+  var chips  = Array.prototype.slice.call(document.querySelectorAll(".help-chip"));
+
+  if (!q || !topics.length) { return; }
+
+  var area = "all";
+  var cursor = -1;
+
+  // Cache the searchable text once. textContent includes the body copy, so a
+  // phrase inside a topic still finds the topic — data-keywords only has to
+  // carry the words that are NOT already written on the page (synonyms and
+  // env-var names an operator might search for).
+  topics.forEach(function (t) {
+    var kw = t.getAttribute("data-keywords") || "";
+    t._hay = (t.textContent + " " + kw).toLowerCase().replace(/\s+/g, " ");
+  });
+
+  function visible() {
+    return topics.filter(function (t) { return !t.classList.contains("help-hidden"); });
+  }
+
+  function apply() {
+    var term = q.value.trim().toLowerCase();
+    var shown = 0;
+
+    topics.forEach(function (t) {
+      var okArea = area === "all" || t.getAttribute("data-area") === area;
+      var okTerm = term === "" || t._hay.indexOf(term) !== -1;
+      var show = okArea && okTerm;
+
+      t.classList.toggle("help-hidden", !show);
+      t.classList.remove("is-target");
+      if (show) { shown++; }
+
+      // A search is a request to see the answer, not to hunt for it: matching
+      // topics open themselves. Clearing the box collapses them again.
+      if (term !== "" && show) { t.open = true; }
+      else if (term === "")    { t.open = false; }
+    });
+
+    empty.classList.toggle("help-hidden", shown !== 0);
+    if (shown === 0) { emptyQ.textContent = "“" + q.value.trim() + "”"; }
+
+    status.textContent = (term === "" && area === "all")
+      ? topics.length + " topics"
+      : shown + (shown === 1 ? " topic" : " topics") + " matching";
+
+    cursor = -1;
+  }
+
+  function moveCursor(step) {
+    var list = visible();
+    if (!list.length) { return; }
+    cursor = (cursor + step + list.length) % list.length;
+    topics.forEach(function (o) { o.classList.remove("is-target"); });
+    var t = list[cursor];
+    t.classList.add("is-target");
+    t.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  q.addEventListener("input", apply);
+
+  q.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowDown") { e.preventDefault(); moveCursor(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); moveCursor(-1); }
+    else if (e.key === "Enter") {
+      var list = visible();
+      var t = cursor >= 0 ? list[cursor] : list[0];
+      if (t) {
+        e.preventDefault();
+        t.open = true;
+        t.classList.add("is-target");
+        t.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
+    } else if (e.key === "Escape") {
+      if (q.value) { e.preventDefault(); q.value = ""; apply(); }
+      else { q.blur(); }
+    }
+  });
+
+  chips.forEach(function (c) {
+    c.addEventListener("click", function () {
+      area = c.getAttribute("data-filter");
+      chips.forEach(function (o) { o.setAttribute("aria-pressed", String(o === c)); });
+      apply();
+    });
+  });
+
+  // "/" focuses search — the convention a search-first page implies. Guarded so
+  // it cannot steal the key from a field the operator is already typing in.
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "/") { return; }
+    var el = document.activeElement;
+    var tag = el ? el.tagName : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
+        (el && el.isContentEditable)) { return; }
+    e.preventDefault();
+    q.focus();
+    q.select();
+  });
+
+  apply();
+}());
+</script>
+{% endblock %}

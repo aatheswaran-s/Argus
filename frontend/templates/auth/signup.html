@@ -1,0 +1,42 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Create an account{% endblock %}
+
+{% block card %}
+  <h1 class="auth-title">Create an account</h1>
+  <p class="auth-sub">Your scans will be private to this account.</p>
+
+  <div class="auth-alert auth-alert-danger" role="alert">
+    <p><strong>There is no password recovery.</strong></p>
+    <p>Your scans are encrypted with this password. Forget it and your data is
+       gone — no reset, no backdoor.</p>
+  </div>
+
+  {% if error %}
+    <div class="auth-alert auth-alert-danger" role="alert">
+      <p>{{ error }}</p>
+    </div>
+  {% endif %}
+
+  <form method="post" action="/signup" novalidate>
+    <div class="auth-field">
+      <label for="username">Username</label>
+      <input class="auth-input auth-input-mono" id="username" name="username"
+             value="{{ username or '' }}" autocomplete="username"
+             autocapitalize="none" spellcheck="false" autofocus required />
+    </div>
+    <div class="auth-field">
+      <label for="password">Password</label>
+      <input class="auth-input" id="password" name="password" type="password"
+             autocomplete="new-password" required />
+      <p class="auth-meter-label">At least {{ min_len }} characters.</p>
+    </div>
+    <div class="auth-field">
+      <label for="confirm">Confirm password</label>
+      <input class="auth-input" id="confirm" name="confirm" type="password"
+             autocomplete="new-password" required />
+    </div>
+    <button class="auth-btn" type="submit">Create account</button>
+  </form>
+
+  <p class="auth-hint">Already have an account? <a href="/login">Sign in</a></p>
+{% endblock %}

@@ -1,0 +1,2045 @@
+{% extends "base.html" %}
+{% block title %}Network Discovery{% endblock %}
+
+{% block head %}
+<!-- Tabulator (self-hosted — the dashboard must work with no internet). Same
+     vendored copy scans.html / scan_detail.html use; S3 P5 adds the table view. -->
+<link rel="stylesheet" href="{{ url_for('static', path='vendor/tabulator/tabulator.min.css') }}" />
+<link rel="stylesheet" href="{{ url_for('static', path='vendor/tabulator/tabulator_bootstrap5.min.css') }}" />
+<style>
+  .page-content { padding: 0 !important; max-width: none !important; overflow: hidden !important; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="topo-container">
+
+  <!-- ── Left sidebar ────────────────────────────────────────────────── -->
+  <aside class="topo-sidebar" id="topo-sidebar">
+    <div class="topo-sidebar-header">
+      <div class="sidebar-title">
+        <div class="fw-semibold" style="font-size:13px;color:var(--primary);">
+          <i class="bi bi-diagram-3 me-1"></i>Network Discovery
+        </div>
+        <div class="text-muted" style="font-size:11px;">Live network discovery</div>
+      </div>
+      <button class="topo-sidebar-toggle" id="sidebar-toggle" onclick="toggleSidebar()" title="Collapse sidebar">
+        <i class="bi bi-chevron-left" id="sidebar-toggle-icon"></i>
+      </button>
+    </div>
+
+  <div class="sidebar-collapsible">
+
+    <!-- Target -->
+    <div class="topo-control-group">
+      <label class="topo-label">Target</label>
+      <div class="input-group input-group-sm">
+        <input type="text" class="form-control form-control-sm" id="subnet-input"
+               value="{{ subnet }}" placeholder="192.168.1.0/24 · IP · hostname"
+               style="font-family:monospace;font-size:12px;">
+        <button class="btn btn-ghost btn-sm" title="Reset to local subnet"
+                onclick="document.getElementById('subnet-input').value='{{ subnet }}'">
+          <i class="bi bi-arrow-counterclockwise"></i>
+        </button>
+      </div>
+      <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">
+        <i class="bi bi-pc-display me-1"></i>
+        This device: <span style="color:var(--primary);font-family:monospace;">{{ local_ip }}</span>
+      </div>
+      <div style="font-size:10.5px;color:var(--text-muted);margin-top:3px;line-height:1.4;">
+        Your subnet maps the whole local network. A single IP / hostname / range
+        scans that reachable target only.
+      </div>
+    </div>
+
+    <!-- Search / filter -->
+    <div class="topo-control-group">
+      <div class="input-group input-group-sm">
+        <span class="input-group-text" style="background:var(--bg-subtle);border-color:var(--border);">
+          <i class="bi bi-search" style="font-size:11px;color:var(--text-muted);"></i>
+        </span>
+        <input type="text" class="form-control form-control-sm" id="topo-search"
+               placeholder="Filter nodes…" style="font-size:12px;"
+               oninput="filterNodes(this.value)">
+        <button class="btn btn-ghost btn-sm" title="Clear"
+                onclick="filterNodes('');document.getElementById('topo-search').value=''">
+          <i class="bi bi-x"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- S2 G: the two lifetimes, over one sensor that is already listening.
+         Quick Scan sweeps then waits; Monitor Mode watches until stopped. -->
+    <div class="topo-control-group">
+      <label class="topo-label">Scan mode</label>
+      <div class="topo-mode-switch" id="mode-switch">
+        <button type="button" class="topo-mode-btn is-active" data-mode="quick"
+                onclick="setScanMode('quick')">
+          <i class="bi bi-radar"></i>Quick Scan
+        </button>
+        <button type="button" class="topo-mode-btn" data-mode="monitor"
+                onclick="setScanMode('monitor')">
+          <i class="bi bi-broadcast"></i>Monitor
+        </button>
+      </div>
+      <div style="font-size:10.5px;color:var(--text-muted);margin-top:4px;line-height:1.45;"
+           id="mode-help">
+        Sweeps the network, then listens for 75s so devices that only announce
+        themselves are caught.
+      </div>
+
+      <!-- S6 6.6: the SNMP tier's consent, and the only place it can be given.
+           Unticked on every page load by design — this sends queries to UDP/161
+           that nothing else in Argus sends, and on managed networks that is a
+           logged event with the operator's name on it. The label says what it
+           does and the caption says what it costs, so the choice is made with
+           the facts rather than after it. -->
+      <label class="topo-snmp-opt" for="opt-snmp">
+        <input type="checkbox" id="opt-snmp">
+        <span>
+          <span class="topo-snmp-opt-title">Query SNMP (UDP/161)</span>
+          <span class="topo-snmp-opt-help">
+            Asks each live host for its own <code>sysDescr</code>/<code>sysName</code>
+            using the community <code>public</code>. Read-only, but it is active
+            querying and may be logged. Off unless you tick it.
+          </span>
+        </span>
+      </label>
+    </div>
+
+    <button class="btn btn-primary btn-sm w-100" id="btn-discover" onclick="startDiscovery()">
+      <i class="bi bi-radar me-2"></i>Discover Network
+    </button>
+
+    <!-- Shown while any discovery is running — Quick Scan or Monitor.
+         Stopping is cooperative: the server finishes its current unit of
+         work, then reports the last map and why it ended. -->
+    <button class="btn btn-danger-ghost btn-sm w-100 mt-2" id="btn-stop-scan"
+            style="display:none;" onclick="stopActiveScan()">
+      <i class="bi bi-stop-circle me-2"></i><span id="btn-stop-scan-label">Stop</span>
+    </button>
+
+    <!-- Live indicator — the "this is still watching" signal. -->
+    <div id="monitor-status" class="topo-monitor-status" style="display:none;">
+      <span class="topo-live-dot"></span>
+      <span id="monitor-status-text">Monitoring…</span>
+      <span class="text-muted ms-auto" id="monitor-elapsed" style="font-family:monospace;">0:00</span>
+    </div>
+
+    <!-- Stats -->
+    <div id="topo-stats" style="display:none;">
+      <div class="topo-divider"></div>
+      <div class="topo-label">Discovery Results</div>
+
+      <!-- S3 P5 (job 13): always visible at any device count — a hairball is
+           worth escaping whatever the number is, so this isn't gated behind a
+           threshold. 50+ shows a hint below; 100+ auto-switches (reversible). -->
+      <div class="topo-view-switch" id="view-switch">
+        <button type="button" class="topo-view-btn is-active" data-view="graph"
+                onclick="setDeviceView('graph')">
+          <i class="bi bi-diagram-3"></i>Graph
+        </button>
+        <button type="button" class="topo-view-btn" data-view="table"
+                onclick="setDeviceView('table')">
+          <i class="bi bi-table"></i>Table
+        </button>
+      </div>
+      <div id="view-hint" style="display:none;font-size:10.5px;color:var(--text-muted);
+           margin:4px 0 2px;line-height:1.4;">
+        <i class="bi bi-lightbulb me-1"></i>Large network — the table view is easier to scan.
+      </div>
+
+      <div class="topo-stat-row">
+        <span class="text-muted" style="font-size:12px;">Total Hosts</span>
+        <span class="fw-semibold" id="stat-total">0</span>
+      </div>
+      <div class="topo-stat-row">
+        <span class="text-muted" style="font-size:12px;">At Risk</span>
+        <span class="fw-semibold text-danger" id="stat-risky">0</span>
+      </div>
+      <div class="topo-stat-row">
+        <span class="text-muted" style="font-size:12px;">Open Ports</span>
+        <span class="fw-semibold" style="color:var(--warning);" id="stat-ports">0</span>
+      </div>
+      <!-- S3 P7 (job 6): which devices those ports are on. The aggregate on
+           its own is unfalsifiable from here — a scan of 5 hosts where 3 show
+           no ports reports "6 open ports" with nothing to attribute them to,
+           which reads as a stale count carried over from a previous scan. It
+           was in fact a correct sum; what was missing was the evidence. Same
+           hide-when-empty treatment as the "Found by" block below. -->
+      <div id="stat-ports-by" style="display:none;margin-top:4px;padding-left:2px;">
+        <div id="stat-ports-by-rows" style="display:flex;flex-direction:column;gap:2px;"></div>
+      </div>
+      <div class="topo-stat-row">
+        <span class="text-muted" style="font-size:12px;">Subnet</span>
+        <span class="fw-medium" style="font-size:11px;font-family:monospace;" id="stat-subnet"></span>
+      </div>
+      <!-- S2 H: per-tier breakdown. Total Hosts alone can't answer "why did
+           that number jump" — arp_table entries are cache reads (can include
+           stale/neighbouring devices), arp_scapy entries are confirmed live
+           replies. Hidden when a tier contributed nothing. -->
+      <div id="stat-methods" style="display:none;margin-top:6px;padding-top:6px;border-top:1px dashed var(--border);">
+        <div class="text-muted" style="font-size:10.5px;margin-bottom:3px;">Found by</div>
+        <div id="stat-methods-rows" style="display:flex;flex-direction:column;gap:2px;"></div>
+      </div>
+      <!-- S5 P4 (job 3): what the listen window bought. A Quick Scan waits
+           over a minute on purpose before finalising — the backend recorded
+           how long it waited and how many devices announced themselves in
+           that time, and neither was rendered anywhere, so the wait had
+           nothing to show for itself. Hidden when there was no window at all
+           (Monitor Mode, a remote target, listen=0): "listened 0 s" is not a
+           result. -->
+      <div id="stat-listen" style="display:none;margin-top:6px;padding-top:6px;border-top:1px dashed var(--border);">
+        <div class="text-muted" style="font-size:10.5px;margin-bottom:3px;">Passive listen</div>
+        <div id="stat-listen-rows" style="display:flex;flex-direction:column;gap:2px;"></div>
+      </div>
+
+      <!-- S6 6.2: the note→report hand-off. Lives *inside* #topo-stats, so it
+           appears exactly when there is a scan to export and never offers to
+           write an empty document.
+
+           A row of buttons rather than the dropdown scans.html uses: this
+           sidebar is `overflow-y: auto`, which clips an absolutely-positioned
+           dropdown menu instead of letting it escape the column. Same three
+           formats, same affordance, no clipping. The map's PNG export stays
+           down in the canvas controls — that is a picture of the graph, this
+           is the data behind it. -->
+      {#- S7 P5 (#6/#9c): the three inline format buttons moved into the shared
+          export menu on the canvas toolbar. They lived here as a button ROW
+          (not a dropdown) purely because this sidebar is `overflow-y: auto`
+          and clipped an absolutely-positioned menu — a constraint that
+          disappears on the canvas, where the same component now offers these
+          three formats alongside the PNG and SVG map exports.
+          `#export-recon-hint` stays: it is the status line those exports write
+          success and failure into. -#}
+      <div class="topo-divider"></div>
+      <div style="font-size:10.5px;color:var(--text-muted);line-height:1.45;"
+           id="export-recon-hint">
+        Export the map and its devices from the toolbar on the canvas.
+      </div>
+    </div>
+
+    <!-- Legend -->
+    <div class="topo-divider"></div>
+    <div class="topo-label">Device Types (icon shape)</div>
+    <div class="topo-legend" id="legend-types"></div>
+
+    <div class="topo-divider"></div>
+    <div class="topo-label">Risk (icon colour)</div>
+    <div class="topo-legend" id="legend-risk"></div>
+
+    <!-- S4 P4: the liveness distinction, which the legend never explained even
+         though it is the map's most load-bearing state. Built from the same
+         generator as the map, so the "offline" sample is actually drawn thin
+         and dashed rather than merely described that way. -->
+    <div class="topo-divider"></div>
+    <div class="topo-label">Liveness</div>
+    <div class="topo-legend" id="legend-liveness"></div>
+
+    <!-- S2 F: replaces a stale legend describing a box-shadow "amber halo"
+         treatment that Session 1 Phase E already removed from the actual node
+         style — the legend and the render had drifted apart. Now describes
+         the real corner-badge marks baked into the glyph. -->
+    <div class="topo-divider"></div>
+    <div class="topo-label">Corner marks</div>
+    <div class="topo-legend" id="legend-badges"></div>
+
+    <div class="topo-divider"></div>
+    <div class="topo-label">Connections</div>
+    <div class="topo-legend">
+      <div class="legend-item"><span style="display:inline-block;width:18px;text-align:center;">→</span>Default route via gateway</div>
+    </div>
+    <div style="font-size:10.5px;color:var(--text-muted);line-height:1.45;margin-top:4px;">
+      Arrows show each device's route out through the gateway — the real relationship
+      a host scan can see. Not a physical wiring / switch-port map (that needs switch admin).
+    </div>
+
+    <!-- Canvas controls -->
+    <div class="mt-auto">
+      <div class="topo-divider"></div>
+      <div class="topo-label">Layout</div>
+      <div class="d-flex gap-1 flex-wrap mb-2">
+        <button class="btn seg-btn btn-xs layout-btn is-active" data-layout="concentric"
+                aria-pressed="true"
+                onclick="setLayout('concentric',this)">Concentric</button>
+        <button class="btn seg-btn btn-xs layout-btn" data-layout="breadthfirst"
+                aria-pressed="false"
+                onclick="setLayout('breadthfirst',this)">Tree</button>
+        <button class="btn seg-btn btn-xs layout-btn" data-layout="cose"
+                aria-pressed="false"
+                onclick="setLayout('cose',this)">Force</button>
+      </div>
+      {#- S7 P5 (#9c): fit / re-run / export / clear moved OUT of here and onto
+          the canvas (see `.topo-graph-toolbar` below). They act on the map, and
+          this sidebar is collapsible — so every control for the canvas
+          disappeared exactly when the operator collapsed the panel to see more
+          of it. The layout picker stays: it is a mode, not a canvas action. -#}
+    </div>
+  </div><!-- /.sidebar-collapsible -->
+  </aside>
+
+  <!-- Sidebar resize handle -->
+  <div class="topo-resize-handle" id="sidebar-resize-handle"></div>
+
+  <!-- ── Canvas ──────────────────────────────────────────────────────── -->
+  <div class="topo-canvas-wrap">
+
+    {#- S7 P5 (#9c): canvas controls, on the canvas.
+        Top-RIGHT deliberately — the mode chips (#16) sit top-left, so the two
+        overlays never crowd each other. Separators group by consequence: view
+        controls, then export, then the destructive one held apart so "clear
+        the map" is never adjacent to "fit the map". -#}
+    <div class="topo-graph-toolbar" id="graph-toolbar">
+      <button class="btn-icon" type="button" title="Fit to view" onclick="fitGraph()">
+        <i class="bi bi-fullscreen"></i>
+      </button>
+      <button class="btn-icon" type="button" title="Re-run layout" onclick="runLayout()">
+        <i class="bi bi-arrow-repeat"></i>
+      </button>
+
+      <span class="topo-toolbar-sep"></span>
+
+      {#- The shared export component (#6) — same markup as the Scan History
+          row menu and Scan Detail. This is where the discovery formats live
+          now: the sidebar's three inline buttons existed only because that
+          column clips a dropdown, and on the canvas there is nothing to clip
+          against. Map images and report formats are one list because the
+          operator's question is "get this out of Argus", not "is this a
+          picture or a document". -#}
+      <span class="export-menu">
+        <button class="btn-icon" type="button" data-export-toggle
+                aria-haspopup="true" aria-expanded="false" title="Export">
+          <i class="bi bi-download"></i>
+        </button>
+        <div class="export-menu-panel" hidden>
+          <div class="export-menu-head">
+            <span class="export-menu-title">Export discovery</span>
+          </div>
+          <button class="export-item" type="button"
+                  data-export-action="recon" data-export-format="csv">
+            <i class="bi bi-filetype-csv"></i>
+            <span><span class="export-item-name">CSV</span>
+              <span class="export-item-hint">Host inventory, spreadsheet-ready</span></span>
+          </button>
+          <button class="export-item" type="button"
+                  data-export-action="recon" data-export-format="json">
+            <i class="bi bi-filetype-json"></i>
+            <span><span class="export-item-name">JSON</span>
+              <span class="export-item-hint">Every field, machine-readable</span></span>
+          </button>
+          <button class="export-item" type="button"
+                  data-export-action="recon" data-export-format="md">
+            <i class="bi bi-file-text"></i>
+            <span><span class="export-item-name">Markdown</span>
+              <span class="export-item-hint">Obsidian, Dradis, Sysreptor</span></span>
+          </button>
+          <button class="export-item" type="button"
+                  data-export-action="map" data-export-format="png">
+            <i class="bi bi-image"></i>
+            <span><span class="export-item-name">PNG map</span>
+              <span class="export-item-hint">Picture of the graph</span></span>
+          </button>
+          <button class="export-item" type="button"
+                  data-export-action="map" data-export-format="svg">
+            <i class="bi bi-bounding-box"></i>
+            <span><span class="export-item-name">SVG map</span>
+              <span class="export-item-hint">Vector — stays sharp in print</span></span>
+          </button>
+        </div>
+      </span>
+
+      <span class="topo-toolbar-sep"></span>
+
+      <button class="btn-icon btn-icon-danger" type="button" id="btn-clear-map"
+              title="Clear discovery" onclick="clearDiscoveryMap()">
+        <i class="bi bi-trash"></i>
+      </button>
+    </div>
+
+    {#- S7 P5 (#16): the two full-width banners are chips now.
+        Left, opposite the graph toolbar, on one rail. `#mode-banner` says
+        which discovery tier is active; `#scope-banner` (set on `done`) says
+        what was actually scanned — a local map, one remote host, or no reply.
+        Both keep their full text behind the `i`; see MODE_CFG / renderChip. -#}
+    <div class="topo-chip-rail">
+      <div id="mode-banner" class="topo-mode-chip" style="display:none;"></div>
+      <div id="scope-banner" class="topo-mode-chip" style="display:none;"></div>
+    </div>
+
+    <!-- S7 P3 (item B / #19b): the graph, the device table and the detail
+         panel are all React now, mounted here from `vendor/graph/graph.js`.
+         What used to be ~200 lines of panel markup plus a table container is
+         one mount point; the components carry the same ids and classes, so the
+         stylesheet and the browser audits are unchanged.
+         `data-fingerprint-ports` hands the components a server-rendered value
+         they cannot reach any other way — Jinja does not run inside the bundle,
+         and hardcoding the number would let it drift from the backend's real
+         probe list (see DetailPanel's Open Ports caption). -->
+    <div id="topo-main-mount" class="topo-main-mount"
+         data-fingerprint-ports="{{ fingerprint_port_count }}">
+      <!-- Page-shell furniture that lives inside the mount region. React moves
+           these aside on mount rather than owning them: the shell shows and
+           hides them by id, and the overlay is driven by the SSE progress
+           model, which is not part of the component tree. -->
+      <div class="topo-empty" id="topo-empty">
+        <i class="bi bi-diagram-3"></i>
+        <p>No discovery data</p>
+        <small>Click <strong>Discover Network</strong> to scan your subnet and map all devices</small>
+      </div>
+    </div>
+
+    <!-- Progress overlay -->
+    <div class="topo-overlay" id="topo-overlay" style="display:none;">
+      <div class="topo-progress-card">
+
+        <!-- Phase stepper: ① discover → ② sweep → ③ scan → ④ listen
+             S2 G added the listen step. It is not decoration: the wait is the
+             longest single part of a Quick Scan, and an unlabelled stepper
+             made the scan look stuck on step 3 for over a minute. -->
+        <div class="prog-stepper" id="prog-stepper">
+          <div class="prog-step" data-step="discover">
+            <span class="prog-step-dot"><span class="prog-step-num">1</span>
+              <i class="bi bi-check-lg prog-step-tick"></i></span>
+            <span class="prog-step-label">Discover</span>
+          </div>
+          <div class="prog-step-line"></div>
+          <div class="prog-step" data-step="ping">
+            <span class="prog-step-dot"><span class="prog-step-num">2</span>
+              <i class="bi bi-check-lg prog-step-tick"></i></span>
+            <span class="prog-step-label">Sweep</span>
+          </div>
+          <div class="prog-step-line"></div>
+          <div class="prog-step" data-step="scan">
+            <span class="prog-step-dot"><span class="prog-step-num">3</span>
+              <i class="bi bi-check-lg prog-step-tick"></i></span>
+            <span class="prog-step-label">Scan</span>
+          </div>
+          <div class="prog-step-line" id="prog-line-listen"></div>
+          <div class="prog-step" data-step="listen" id="prog-step-listen">
+            <span class="prog-step-dot"><span class="prog-step-num">4</span>
+              <i class="bi bi-check-lg prog-step-tick"></i></span>
+            <span class="prog-step-label">Listen</span>
+          </div>
+        </div>
+
+        <div class="d-flex align-items-center gap-3 mb-3">
+          <div class="spinner-border text-primary spinner-border-sm flex-shrink-0" role="status"></div>
+          <div class="flex-grow-1 min-w-0">
+            <div class="fw-semibold" style="font-size:13px;" id="prog-phase">Scanning subnet…</div>
+            <div class="text-muted text-truncate" style="font-size:11px;" id="prog-detail">Starting up…</div>
+          </div>
+          <div class="prog-timer" id="prog-timer">0:00</div>
+        </div>
+        <div class="progress" style="height:5px;border-radius:3px;">
+          <div id="prog-bar" class="progress-bar progress-bar-striped progress-bar-animated"
+               style="width:0%;"></div>
+        </div>
+        <div class="d-flex justify-content-between mt-2" style="font-size:11px;color:var(--text-muted);">
+          <span id="prog-found">Found 0 hosts</span>
+          <span id="prog-pct">0%</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- S7 P2 (#9b) — Clear confirmation. Clearing throws away a map that a
+     re-run may not reproduce (a passive sensor hears what it happens to
+     hear), so the destructive action is not the default button here: "Save &
+     clear" is primary, and clearing outright is the outline secondary. -->
+<div class="modal fade" id="clear-confirm-modal" tabindex="-1" aria-hidden="true"
+     aria-labelledby="clear-confirm-title">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="clear-confirm-title">
+          <i class="bi bi-exclamation-triangle text-warning me-2"></i>Clear this discovery?
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-2">
+          This removes <strong id="clear-confirm-count">0 devices</strong> from the
+          map, the table and the export.
+        </p>
+        <p class="text-secondary small mb-0">
+          Re-running discovery may not find the same devices — passive detection
+          only hears devices that choose to announce themselves. Save the capture
+          as an <span class="mono">.argus</span> file to reopen it later.
+        </p>
+        <div id="clear-confirm-hint" class="small mt-2" style="display:none;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-ghost" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-sm btn-danger-ghost" onclick="clearWithoutSaving()">
+          Clear without saving
+        </button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="saveThenClear(this)">
+          <i class="bi bi-download me-1"></i>Save &amp; clear
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', path='vendor/tabulator/tabulator.min.js') }}"></script>
+<!-- The discovery screen itself — graph, device table and detail panel — built
+     from frontend/graph/ (see its README).
+     S7 P3 moved this ABOVE the inline script, inverting the old order. It used
+     to load last so that `showDetail` and the seam functions already existed
+     when React mounted; now the components *are* those functions, so the
+     bundle has to be parsed before the shell can call them. The shell no
+     longer calls anything at parse time — it waits for `argus:graph-ready`
+     (see the boot section) — but loading the tree first keeps the dependency
+     pointing one way instead of relying on that.
+     A missing graph.js means no map and no table; the page says so rather than
+     rendering an empty screen that reads as "found nothing" (see _noGraph). -->
+<script src="{{ url_for('static', path='vendor/graph/graph.js') }}"></script>
+<script>
+'use strict';
+
+// ── Device-type vocabulary ────────────────────────────────────────────
+// Canonical types come from the R2 classifier (backend/core/fingerprint.py):
+//   router printer tv mobile laptop desktop server iot unknown
+// LEGACY_TYPE maps pre-rebuild types (from old saved scans) onto the new set
+// so historical data still renders sensibly.
+const LEGACY_TYPE = {
+  windows_pc:   'desktop',
+  linux_server: 'server',
+  web_server:   'server',
+  database:     'server',
+  linux_host:   'unknown',
+  host:         'unknown',
+};
+function normType(t) {
+  t = t || 'unknown';
+  return LEGACY_TYPE[t] || t;
+}
+
+// ── Colour / icon tables (keyed on canonical types) ───────────────────
+// Per-type colours live in `frontend/graph/src/icons.js` (NODE_COLORS) — the
+// renderer's copy is the one actually drawn with; this file has no reader for
+// its own copy of that table.
+
+const RISK_COLORS = {
+  none:   '#22c55e',
+  low:    '#f59e0b',
+  medium: '#f97316',
+  high:   '#ef4444',
+};
+
+// S7 P3: DEVICE_ICONS, CONF_BADGE and RISK_BADGE were deleted here. They were
+// this page's second copy of tables the renderer already carried, and the only
+// readers left — the detail panel and the device table — are components now, so
+// they read the single copy in `frontend/graph/src/vocab.js`. The comment above
+// records what a second copy cost last time: the legend drifted to a pre-S4
+// glyph set and drew a different icon than the map for a whole phase.
+
+// ── SVG node icons (risk-coloured line-art, no disc) ──────────────────
+// The map itself is drawn entirely by `vendor/graph/graph.js` (S3 P7), which
+// carries the real icon set (`frontend/graph/src/icons.js`) and exports its
+// generator as `window.ArgusGraph.nodeIconUri`. This page used to keep a
+// second, hand-copied fallback here so the legend could still draw something
+// when that bundle was missing — but a second copy is exactly the drift S2
+// Phase F was fixed to prevent, and it *did* drift: the fallback was still
+// the pre-S4 9-glyph set (no camera/ap) and silently rendered a different
+// icon design in the legend than the map ships, on any checkout where
+// `npm run build` had not been run (found in the S5 audit). Rather than
+// re-sync a copy that can only go stale again, `_swatch`/`buildLegend` now
+// say the bundle is missing instead of quietly drawing a stale design — the
+// same choice `_noGraph()` already makes for the map itself.
+
+// ── Theme (JS-drawn colours) ──────────────────────────────────────────
+// The live map is DOM (React Flow) and follows CSS tokens on its own — S3 P7
+// deleted the Cytoscape canvas that could not. What is left needs these
+// values is the PNG export, which paints onto an offscreen canvas and so has
+// no stylesheet to read: a light-background PNG of a dark map reads as a bug.
+const THEME_CANVAS = {
+  light: { label: '#1e293b', outline: '#ffffff', exportBg: '#f8fafc' },
+  dark:  { label: '#E6EDF3', outline: '#0F141A', exportBg: '#0F141A' },
+};
+
+// Read the theme off <html> rather than via window.ArgusTheme: this page's
+// script block runs BEFORE app.js, which base.html loads last of all, so
+// ArgusTheme does not exist yet when this script runs. (S7 P3 moved the graph
+// bundle above this block, but app.js is still loaded after both.) The
+// data-theme attribute is server-rendered, so it is always available.
+function canvasTheme() {
+  // Both themes are concrete since S7 P4 #7 removed "System", so the attribute
+  // is the whole answer — no prefers-color-scheme resolution needed.
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  return THEME_CANVAS[dark ? 'dark' : 'light'];
+}
+
+// ── Graph state ───────────────────────────────────────
+// S3 P7 removed everything that used to live here — initCy() and its
+// ~200-line stylesheet, addNode / addEdge / syncEdgeStale / refreshNodeIcon,
+// the viewport controls, and the semantic-zoom clustering subsystem
+// (renderClusters, renderDevices, zoomIntoCluster, onZoomChanged,
+// updateSemanticBadge, subnetOf, ringPosition). The graph is drawn entirely
+// by the React renderer in `vendor/graph/graph.js`; this page does not build
+// a node itself any more.
+//
+// Clustering was deleted rather than ported. It existed only so a 500-node
+// map stayed legible, and S3 P5's table view answers that far better than a
+// collapsed ring of subnet blobs did — the table is the large-network view
+// now, and it is reachable at any device count rather than at a zoom level.
+//
+// `currentLayout` stays: the layout buttons are page-half UI that paint their
+// own active state here and forward the choice through the seam.
+let currentLayout = 'concentric';
+
+// ── Renderer seam ─────────────────────────────────────
+// The graph is drawn by `vendor/graph/graph.js`, which sets
+// `window.ArgusGraph` on mount. S3 P4 built this as a dispatcher with a
+// Cytoscape fallback behind it; S3 P7 deleted that fallback, so `_rg()`
+// returning null now means the bundle genuinely is not there — an unbuilt
+// checkout (`npm run build` in frontend/graph/), not a flag.
+//
+// That case is reported rather than swallowed. Silently rendering nothing on
+// a page whose whole purpose is a map would read as a scan that found no
+// devices, which is a different and much more alarming claim.
+function _rg() { return window.ArgusGraph || null; }
+
+let _warnedNoGraph = false;
+function _noGraph() {
+  if (_warnedNoGraph) return;
+  _warnedNoGraph = true;
+  console.error('[argus] graph renderer missing — build it with `npm run build` in frontend/graph/');
+  const empty = document.getElementById('topo-empty');
+  if (empty) {
+    empty.style.display = 'flex';
+    empty.innerHTML =
+      '<i class="bi bi-exclamation-triangle" style="font-size:32px;"></i>' +
+      '<div class="mt-2">Graph renderer not built</div>' +
+      '<div class="text-muted" style="font-size:12px;">' +
+      'Run <code>npm run build</code> in <code>frontend/graph/</code>. ' +
+      'Device data is still available in the Table view.</div>';
+  }
+}
+
+// Real scans and the synthetic demo both come through here, so whatever is
+// verified at 500 synthetic nodes is the same code path a real scan uses.
+//
+// S7 P3: the component tree publishes `window.renderPayload` /
+// `window.applyLiveUpdate` (see App.jsx), and it feeds the graph and the table
+// from one array — the page no longer keeps a second copy to feed separately.
+// These wrappers survive for the two jobs that are still the shell's: the
+// empty-state element, which lives in the template and not in the tree, and
+// the "bundle not built" report below.
+//
+// `_page*` names, invoked through `window.*`, because the tree owns the plain
+// names now — a function declaration here would shadow what App published.
+function _pageRenderPayload(nodes, edges, scope) {
+  const g = _rg();
+  // Not mounted yet — remember it and let argus:graph-ready replay it. Only
+  // an outright missing bundle is an error, and that is decided after the
+  // mount window has closed rather than on the first early payload.
+  if (!g || typeof window.renderPayload !== 'function') {
+    _pendingPayload = { nodes, edges, scope };
+    if (document.readyState === 'complete') _noGraph();
+    return;
+  }
+  // The empty state is toggled by the component tree, which owns the device
+  // count — not here. Setting it in both places is how the map and the sidebar
+  // came to disagree before.
+  return window.renderPayload(nodes, edges, scope);
+}
+
+// Returns the devices newly added by this update (job 5's new-device toast
+// reads this; the return value is not used anywhere else).
+function _pageApplyLiveUpdate(nodes, edges) {
+  if (typeof window.applyLiveUpdate !== 'function') {
+    if (document.readyState === 'complete') _noGraph();
+    return [];
+  }
+  return window.applyLiveUpdate(nodes, edges) || [];
+}
+
+// ── Layout ────────────────────────────────────────────────────────────
+function setLayout(name, btn) {
+  currentLayout = name;
+  // Selection is a state on a segmented picker, not a promotion to the page's
+  // primary action — this used to swap btn-primary ⇄ btn-outline-secondary,
+  // which put a second filled blue button beside "Discover Network" (S7 P4 #14).
+  document.querySelectorAll('.layout-btn').forEach(b => {
+    b.classList.remove('is-active');
+    b.setAttribute('aria-pressed', 'false');
+  });
+  if (btn) {
+    btn.classList.add('is-active');
+    btn.setAttribute('aria-pressed', 'true');
+  }
+  const g = _rg();
+  if (!g) return _noGraph();
+  return g.setLayout(name);
+}
+
+function runLayout() {
+  const g = _rg();
+  if (!g) return _noGraph();
+  return g.runLayout();
+}
+
+// S6 6.2: the stats block of the payload currently on screen, kept so an export
+// can state what was scanned. The devices themselves live in the component tree
+// (see `_devices()` below); this is the other half of the same snapshot, and it
+// stays here because the sidebar's stats block — which is shell markup — is its
+// only other reader.
+//
+// S7 P3: declared here after the S3 P5 table block that used to own it moved
+// into DeviceTable.jsx. Without this the assignments below were writing to an
+// undeclared name, which `'use strict'` turns into a ReferenceError the moment
+// the first scan tries to paint its stats.
+let lastStats = null;
+
+// S7 P3: the devices currently on screen, read from the component tree.
+// The page used to keep its own array (`tableNodes`) fed in parallel with the
+// renderer's copy; the tree holds the single copy now, and the shell's three
+// remaining readers — the clear confirmation's count, the `.argus` save and
+// the recon export — ask for it here. Returns [] before the bundle has
+// mounted, which is the truthful answer: nothing is on screen yet.
+function _devices() {
+  return (typeof window.getDeviceNodes === 'function') ? window.getDeviceNodes() : [];
+}
+
+// S7 P2 (#9b): the destructive half, kept separate from the confirmation that
+// now guards it. Called only after the user has confirmed (or when there was
+// nothing on the map to lose).
+function pageClearDiscoveryMap() {
+  // S7 P3: the graph, the table and the detail panel are one component tree
+  // now, so clearing the devices clears all three — `clearDeviceState` is the
+  // tree's own reset (App.jsx). What stays here is the shell's own furniture:
+  // the empty state, the stats block, the search box and the banners, none of
+  // which are part of that tree.
+  if (typeof window.clearDeviceState === 'function') window.clearDeviceState();
+  document.getElementById('topo-empty').style.display = 'flex';
+  document.getElementById('topo-stats').style.display = 'none';
+  document.getElementById('topo-search').value        = '';
+  hideScopeBanner();
+  // An export run after Clear would otherwise describe the scan that was just
+  // cleared.
+  lastStats = null;
+}
+
+// S7 P2 (#9b) — Clear is destructive and was immediate. A discovery map is not
+// re-derivable by re-running: a passive sensor hears what it happens to hear,
+// so a device that announced itself once may simply not be there next time.
+// Clear therefore confirms first, and offers to save the capture — the `.argus`
+// round-trip already existed on the API and the CLI (S7 P1 #20) but had no way
+// in from the page this button wipes.
+//
+// An empty map skips the prompt entirely: there is nothing to lose, and a
+// confirmation over no data trains people to click through confirmations.
+function clearDiscoveryMap() {
+  const devs = _devices();
+  if (!devs.length) { pageClearDiscoveryMap(); return; }
+  document.getElementById('clear-confirm-count').textContent =
+    devs.length + ' device' + (devs.length === 1 ? '' : 's');
+  clearConfirmHint('', false);
+  _clearModal().show();
+}
+
+let _clearModalInst = null;
+function _clearModal() {
+  if (!_clearModalInst) {
+    _clearModalInst = new bootstrap.Modal(document.getElementById('clear-confirm-modal'));
+  }
+  return _clearModalInst;
+}
+
+function clearConfirmHint(msg, isError) {
+  const el = document.getElementById('clear-confirm-hint');
+  el.textContent = msg || '';
+  el.style.display = msg ? 'block' : 'none';
+  el.className = 'small mt-2 ' + (isError ? 'text-danger' : 'text-secondary');
+}
+
+// "Save & clear" — the capture must be safely downloaded BEFORE anything is
+// wiped, so a failed save aborts the clear rather than losing the map to a
+// network error. Mirrors exportRecon's download handling (same blob +
+// Content-Disposition contract), against /session/save so what lands on disk
+// is the round-trippable capture rather than a report.
+async function saveThenClear(btn) {
+  const original = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Saving…';
+  try {
+    const res = await fetch('/api/network-discovery/session/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nodes: _devices(), stats: lastStats || {} }),
+    });
+    if (!res.ok) {
+      let msg = `Save failed (${res.status}) — the map has not been cleared.`;
+      try { const j = await res.json(); if (j.error) msg = j.error; } catch (_) {}
+      clearConfirmHint(msg, true);
+      return;
+    }
+    const disp  = res.headers.get('Content-Disposition') || '';
+    const match = /filename="([^"]+)"/.exec(disp);
+    const blob  = await res.blob();
+    const url   = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement('a'), {
+      href: url, download: match ? match[1] : 'argus_session.argus',
+    });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const saved = _devices().length;
+    _clearModal().hide();
+    pageClearDiscoveryMap();
+    savedCaptureToast(saved, match ? match[1] : null);
+  } catch (err) {
+    console.error('[argus] session save failed:', err);
+    clearConfirmHint('Save failed — the map has not been cleared.', true);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = original;
+  }
+}
+
+function clearWithoutSaving() {
+  _clearModal().hide();
+  pageClearDiscoveryMap();
+}
+
+// The public name for the whole-screen wipe, unchanged since S7 P2 (#9b).
+// Declared as `pageClearDiscoveryMap` above and published here rather than
+// declared under this name directly: this is a classic script, so a top-level
+// `function clearDiscoveryMapNow` would be hoisted over — and silently replace
+// — whatever the component tree publishes on `window`. Assigning after the
+// bundle has loaded is what keeps the two halves from fighting over one name.
+window.clearDiscoveryMapNow = pageClearDiscoveryMap;
+
+// ── Search / filter ───────────────────────────────────
+// The match rules live in the renderer (icons.js's deviceMatches), so the term
+// is matched against the same node payload the map draws from rather than a
+// second copy that could disagree with it.
+//
+// S7 P3: the fan-out to both views now happens inside the component tree —
+// App.jsx publishes `window.filterNodes`, which dims the graph and narrows the
+// table from one piece of state.
+//
+// Deliberately NOT re-declared here. This is a classic (non-module) script, so
+// a top-level `function filterNodes` IS `window.filterNodes` — declaring one
+// would be hoisted over whatever the bundle published and then call itself.
+// The same trap applies to every name the tree owns: showDetail, closeDetail,
+// setDetailTab, setDeviceView, renderPayload, applyLiveUpdate,
+// clearDiscoveryMapNow, openFindingForm, saveFinding. The inline `on*`
+// attributes in the markup resolve against `window` at click time, so they
+// reach the tree's copies with no shim needed.
+
+// ── Fit to view ──────────────────────────────────────
+function fitGraph() {
+  const g = _rg();
+  if (!g) return;
+  return g.fit();
+}
+
+// ── Export PNG ───────────────────────────────────────
+// S3 P4 disabled this button under the React flag because `cy.png()`
+// rasterised a canvas React Flow does not have. S3 P7 owns the cutover, so
+// the export is rebuilt on the renderer's side instead (Graph.jsx's
+// exportPng draws the map onto an offscreen canvas from the same node data
+// and layout) and the button is live again.
+//
+// The seam call is async — the glyphs are data-URI images that have to decode
+// before the canvas is complete — where cy.png() returned a blob
+// synchronously. Hence the await, and hence the button being disabled while
+// it runs: a second click mid-export would start a second full redraw.
+async function exportPng() {
+  const g = _rg();
+  if (!g || !g.nodeCount()) {
+    exportHint('Nothing to export yet — run a discovery first.', true);
+    return;
+  }
+  try {
+    // Export on the current theme's background so a saved map matches what
+    // was on screen (a light PNG of a dark map reads as a bug).
+    const t = canvasTheme();
+    const blob = await g.exportPng({ background: t.exportBg, label: t.label, scale: 2 });
+    if (!blob) return;
+    downloadBlob(blob, `network-discovery-${new Date().toISOString().slice(0,10)}.png`);
+    exportHint('Map saved as PNG.', false);
+  } catch (err) {
+    console.error('[argus] PNG export failed:', err);
+    exportHint('PNG export failed — see the browser console.', true);
+  }
+}
+
+// ── S7 P5 #9c — SVG map export ───────────────────────────────────────
+// The vector counterpart to exportPng, for the place these actually end up: a
+// report that gets printed, or zoomed into to read a hostname. Synchronous on
+// the renderer's side — it composes markup rather than waiting for glyph
+// images to decode — so there is no await and nothing to disable.
+function exportSvg() {
+  const g = _rg();
+  if (!g || !g.nodeCount()) {
+    exportHint('Nothing to export yet — run a discovery first.', true);
+    return;
+  }
+  try {
+    const t = canvasTheme();
+    const blob = g.exportSvg({ background: t.exportBg, label: t.label });
+    if (!blob) return;
+    downloadBlob(blob, `network-discovery-${new Date().toISOString().slice(0,10)}.svg`);
+    exportHint('Map saved as SVG.', false);
+  } catch (err) {
+    console.error('[argus] SVG export failed:', err);
+    exportHint('SVG export failed — see the browser console.', true);
+  }
+}
+
+// One download path for every blob this page produces, so the object URL is
+// always revoked — a leaked one pins the whole exported document in memory.
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ── S6 6.2 — Export recon report (Markdown / CSV / JSON) ─────────────
+// The devices on screen are posted to the server, which joins each one to its
+// findings and renders the document. The join has to happen server-side: a
+// node carries only `findings_count` (see `_host_node` — shipping every note
+// body through a /24 sweep would put the whole findings table in each
+// snapshot), so the browser does not hold the text it would be exporting.
+//
+// `tableNodes` is the source rather than the renderer's node set for the same
+// reason the table view reads it — it is the copy that exists whether or not
+// the graph bundle mounted, so an export works on a checkout where the map
+// does not render.
+//
+// The response is a real file download (Content-Disposition), fetched as a
+// blob rather than navigated to, so a failure surfaces as a message here
+// instead of replacing the page with JSON error text.
+// S7 P5 (#6): no per-format button ids any more — the three formats are items
+// in the shared export menu, which closes on click. Progress and result are
+// reported through `exportHint` alone, which is where they were already going.
+async function exportRecon(fmt) {
+  if (!_devices().length) {
+    exportHint('Nothing to export yet — run a discovery first.', true);
+    return;
+  }
+  exportHint('Building export…', false);
+  try {
+    const res = await fetch('/api/network-discovery/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ format: fmt, nodes: _devices(), stats: lastStats || {} }),
+    });
+    if (!res.ok) {
+      let msg = `Export failed (${res.status}).`;
+      try { const j = await res.json(); if (j.error) msg = j.error; } catch (_) {}
+      exportHint(msg, true);
+      return;
+    }
+    // Prefer the filename the server chose — it owns the naming convention,
+    // and the date in it is the server's clock, which is the one that stamped
+    // the document's own header.
+    const disp = res.headers.get('Content-Disposition') || '';
+    const match = /filename="([^"]+)"/.exec(disp);
+    const blob = await res.blob();
+    downloadBlob(blob, match ? match[1] : `argus-recon.${fmt}`);
+    const n = _devices().length;
+    exportHint(`Exported ${n} device${n === 1 ? '' : 's'}.`, false);
+  } catch (err) {
+    console.error('[argus] recon export failed:', err);
+    exportHint('Export failed — see the browser console.', true);
+  }
+}
+
+// S7 P5 (#6): the shared export component dispatches `argus:export` and this
+// page answers it. app.js owns opening, closing and keyboard behaviour for
+// every export menu in the app; it deliberately knows nothing about discovery
+// maps, so the routing from a menu item to the thing that produces the file
+// lives here, with the data.
+document.addEventListener('argus:export', (e) => {
+  const { action, format } = e.detail || {};
+  if (action === 'recon') {
+    exportRecon(format);
+  } else if (action === 'map') {
+    format === 'svg' ? exportSvg() : exportPng();
+  }
+});
+
+// The hint line under the buttons doubles as the result message, then returns
+// to explaining itself. A download that silently does nothing (blocked popup,
+// server error) is otherwise indistinguishable from one that worked.
+const EXPORT_HINT_DEFAULT = 'Export the map and its devices from the toolbar on the canvas.';
+let exportHintTimer = null;
+
+function exportHint(msg, isError) {
+  const el = document.getElementById('export-recon-hint');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.color = isError ? 'var(--danger)' : 'var(--text-muted)';
+  clearTimeout(exportHintTimer);
+  exportHintTimer = setTimeout(() => {
+    el.textContent = EXPORT_HINT_DEFAULT;
+    el.style.color = 'var(--text-muted)';
+  }, 6000);
+}
+
+// ── Escaping ──────────────────────────────────────────────────────────
+// Escape network-derived strings before HTML interpolation. S7 P3 moved the
+// detail panel — the biggest consumer — into React, which escapes its children
+// on its own; what still needs this is the shell's own string-built HTML: the
+// new-device toast, the saved-capture toast and the sidebar's per-tier
+// breakdown, all of which interpolate a device name or IP straight from a
+// remote host.
+function esc(s) {
+  const d = document.createElement('div');
+  d.textContent = String(s);
+  return d.innerHTML;
+}
+
+// ── Discovery mode chip (S7 P5 #16) ───────────────────────────────────
+// Was a full-width banner across the top of the canvas; with the scope banner
+// stacked under it that was ~64px of permanent chrome over the map, and the
+// nodes were pushed beneath it.
+//
+// The TEXT is honesty-critical and does not shrink — which tier ran decides
+// what the map can and cannot have seen, and an operator who misreads that
+// draws false conclusions from an incomplete sweep. So the chip carries a
+// short label plus the tier COLOUR (the at-a-glance part), and the full
+// sentence moves into the popover behind the `i`. Nothing is dropped; only
+// its footprint changes.
+// `title` names the tier, `text` explains what it means for the map. The two
+// do not repeat each other — the popover shows them stacked, so restating the
+// tier name in the body just wastes the line that should be doing the
+// explaining.
+const MODE_CFG = {
+  arp_scapy: {
+    cls:  'mode-chip-green',
+    icon: 'bi-shield-fill-check',
+    label: 'Tier 1 · ARP',
+    title: 'ARP discovery active (Administrator)',
+    text: 'Finds every device on the segment regardless of firewall, including hosts that ignore ping. This is the most complete coverage available.',
+  },
+  arp_table: {
+    cls:  'mode-chip-blue',
+    icon: 'bi-table',
+    label: 'Tier 2 · ARP table',
+    title: 'ARP table + Ping/TCP',
+    text: 'Shows devices the OS has spoken to recently, plus anything that answers ping or a TCP probe. A silent device the OS has not contacted will be missed — restart as Administrator for a full ARP scan.',
+  },
+  ping: {
+    cls:  'mode-chip-yellow',
+    icon: 'bi-exclamation-triangle-fill',
+    label: 'Tier 3 · Ping/TCP',
+    title: 'Ping/TCP only',
+    text: 'Devices that block ICMP and expose no scanned port will not appear at all. Restart as Administrator for better coverage.',
+  },
+};
+
+// Builds one chip. `text` is the full sentence, shown in the popover; `label`
+// is what fits on the canvas. Both are escaped — the scope banner's message
+// comes from the server, and a chip is built by string interpolation.
+function renderChip(el, cfg) {
+  if (!el) return;
+  el.className = `topo-mode-chip ${cfg.cls}`;
+  el.innerHTML =
+    `<i class="bi ${cfg.icon}" aria-hidden="true"></i>` +
+    `<span class="chip-label">${esc(cfg.label)}</span>` +
+    `<button class="chip-info" type="button" aria-expanded="false"` +
+    ` aria-label="What this means">i</button>` +
+    `<span class="chip-popover" hidden role="tooltip">` +
+      `<strong>${esc(cfg.title || cfg.label)}</strong>${esc(cfg.text)}</span>`;
+  el.style.display = 'inline-flex';
+}
+
+// One delegated listener for every chip's `i`, so chips rebuilt later (the
+// scope chip is re-rendered on each `done`) need no re-binding.
+document.addEventListener('click', (e) => {
+  const info = e.target.closest('.chip-info');
+  const openPop = document.querySelector('.chip-popover:not([hidden])');
+
+  if (!info) {
+    // A click anywhere else dismisses an open popover.
+    if (openPop) {
+      openPop.hidden = true;
+      const btn = openPop.parentElement.querySelector('.chip-info');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+    return;
+  }
+
+  e.stopPropagation();
+  const pop = info.parentElement.querySelector('.chip-popover');
+  if (!pop) return;
+  const wasOpen = !pop.hidden;
+  if (openPop && openPop !== pop) {
+    openPop.hidden = true;
+    const other = openPop.parentElement.querySelector('.chip-info');
+    if (other) other.setAttribute('aria-expanded', 'false');
+  }
+  pop.hidden = wasOpen;
+  info.setAttribute('aria-expanded', String(!wasOpen));
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const pop = document.querySelector('.chip-popover:not([hidden])');
+  if (!pop) return;
+  pop.hidden = true;
+  const btn = pop.parentElement.querySelector('.chip-info');
+  if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
+});
+
+// ── Scan-scope result banner (R4b) ────────────────────────────────────
+// Set on `done` from stats.scan_scope + stats.message. Tells the truth about
+// what was scanned so the UI never overclaims: a full local map, a single
+// reachable remote host, or an honest "no reply".
+function showScopeBanner(scope, message, total) {
+  let cfg;
+  if (scope === 'remote' && total > 0) {
+    cfg = {
+      cls: 'mode-chip-blue', icon: 'bi-hdd-network',
+      label: 'Remote host', title: 'Remote target',
+      text: message || 'Remote target — reachable host only (no MAC, limited info)',
+    };
+  } else if (scope === 'remote') {
+    cfg = {
+      cls: 'mode-chip-yellow', icon: 'bi-slash-circle',
+      label: 'No reply', title: 'Target unreachable',
+      text: message || 'No route / no reply — target unreachable, nothing to map',
+    };
+  } else {
+    cfg = {
+      cls: 'mode-chip-green', icon: 'bi-diagram-3',
+      // The count is the part worth reading at a glance — "14 of 254 replied"
+      // is the honest headline; the full sentence sits behind the `i`.
+      label: total > 0 ? `${total} device${total === 1 ? '' : 's'} mapped` : 'Local map',
+      title: 'Local network map',
+      text: message || 'Local network map — all reachable devices on this segment',
+    };
+  }
+  renderChip(document.getElementById('scope-banner'), cfg);
+}
+
+function hideScopeBanner() {
+  document.getElementById('scope-banner').style.display = 'none';
+}
+
+async function loadCapabilities() {
+  try {
+    const res  = await fetch('/api/network-discovery/capabilities');
+    const caps = await res.json();
+    renderChip(document.getElementById('mode-banner'),
+               MODE_CFG[caps.mode] || MODE_CFG.ping);
+  } catch (_) {}
+}
+
+// ── Progress model ────────────────────────────────────────────────────
+// One monotonic 0–100% bar. Each backend phase owns a *slice* of it, so a
+// phase finishing its own work advances the bar to the end of its band and
+// no further — the bar never resets and refills (the old code divided by
+// each phase's own total, so all three phases swept 0→100% in turn).
+//
+// Backend phases (backend/core/network.py → on_progress):
+//   arp        2 events (start/end), total = subnet size — ADMIN MODE ONLY
+//   arp_table  2 events (start/end), total = subnet size — always
+//   ping       1 event per host,     total = subnet size — the long one
+//   scan       1 event per alive host, total = ALIVE count, not subnet
+//
+// arp only fires as Administrator, so arp+arp_table share one band rather
+// than getting a slice each — otherwise a non-admin run leaves a dead gap
+// at the start.
+//
+// S2 G: `listen` is the Quick Scan wait, and it takes the tail of the bar. The
+// active phases gave up their upper range to pay for it — before that the bar
+// reached 100% and then sat there for 75 seconds, which reads as a hang, not a
+// technique. These must stay in step with NetworkDiscoveryTask.pct's copy of the same
+// bands (network_discovery_tasks.py), which is what the topbar pill uses.
+// S6 P6.5: `ipv6` runs between the ping sweep and the per-host scan, and took
+// its band out of `ping`'s upper end rather than being appended — an unknown
+// phase falls through to `PROG_BANDS.scan` below, so a band-less `ipv6` would
+// have been read as "scan", jumping the bar to 55% and then letting the real
+// scan phase re-cover the same ground. It is a short fixed-cost tier (one
+// multicast ping + a cache read, ~3s), hence a narrow slice.
+// S6 P6.6: `snmp` takes its band out of `scan`'s lower end, for exactly the
+// reason above. It is emitted only when the operator ticked the SNMP box, and a
+// scan without it jumps 55 → 58 the same way it used to jump 55 → 55 — an
+// unemitted band costs nothing, an unbanded phase resets the bar.
+const PROG_BANDS = {
+  arp:       [0,  8],
+  arp_table: [8,  15],
+  ping:      [15, 51],
+  ipv6:      [51, 55],
+  snmp:      [55, 58],
+  scan:      [58, 85],
+  listen:    [85, 100],
+};
+
+// Which stepper bullet each backend phase belongs to. `ipv6` joins the 'ping'
+// bullet: both are segment-wide reachability sweeps, and giving a ~3s tier its
+// own stepper dot would add a step the user watches flash past. `snmp` joins
+// 'scan' on the same principle — it is per-host interrogation of the alive set,
+// which is what that step already means, and it is usually absent entirely.
+const PROG_STEP_OF = {
+  arp: 'discover', arp_table: 'discover', ping: 'ping', ipv6: 'ping',
+  snmp: 'scan', scan: 'scan', listen: 'listen',
+};
+const PROG_STEP_ORDER = ['discover', 'ping', 'scan', 'listen'];
+
+let progPct    = 0;      // last painted %, never decreases
+let progStep   = null;   // current stepper key
+let progTimer  = null;   // setInterval handle for the elapsed clock
+let progStart  = 0;      // Date.now() at scan start
+
+function progReset() {
+  progPct  = 0;
+  progStep = null;
+  document.getElementById('prog-bar').style.width = '0%';
+  document.getElementById('prog-pct').textContent = '0%';
+  document.getElementById('prog-found').textContent = 'Found 0 hosts';
+  document.getElementById('prog-phase').textContent = 'Starting discovery…';
+  document.getElementById('prog-detail').textContent = 'Preparing…';
+  document.querySelectorAll('.prog-step').forEach(el =>
+    el.classList.remove('is-active', 'is-done'));
+
+  document.getElementById('prog-timer').textContent = '0:00';
+  progStart = Date.now();
+  clearInterval(progTimer);
+  progTimer = setInterval(() => {
+    const s = Math.floor((Date.now() - progStart) / 1000);
+    document.getElementById('prog-timer').textContent =
+      `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }, 1000);
+}
+
+function progStop() {
+  clearInterval(progTimer);
+  progTimer = null;
+}
+
+// Map a phase's own completed/total into its band, then clamp so the bar can
+// only ever move forwards.
+function progSet(phase, completed, total) {
+  const band = PROG_BANDS[phase] || PROG_BANDS.scan;
+  const frac = total > 0 ? Math.min(1, completed / total) : 0;
+  const want = band[0] + (band[1] - band[0]) * frac;
+
+  progPct = Math.max(progPct, want);
+  const shown = Math.round(progPct);
+  document.getElementById('prog-bar').style.width = shown + '%';
+  document.getElementById('prog-pct').textContent = shown + '%';
+}
+
+// Light the current step and tick every step before it.
+function progMarkStep(step) {
+  if (step === progStep) return;
+  progStep = step;
+  const at = PROG_STEP_ORDER.indexOf(step);
+  document.querySelectorAll('.prog-step').forEach(el => {
+    const i = PROG_STEP_ORDER.indexOf(el.dataset.step);
+    el.classList.toggle('is-done',   i >= 0 && i <  at);
+    el.classList.toggle('is-active', i === at);
+  });
+}
+
+// Every step ticked — used on `done` so the card ends visually complete.
+function progFinish() {
+  progStep = null;
+  document.querySelectorAll('.prog-step').forEach(el => {
+    el.classList.remove('is-active');
+    el.classList.add('is-done');
+  });
+  progPct = 100;
+  document.getElementById('prog-bar').style.width = '100%';
+  document.getElementById('prog-pct').textContent = '100%';
+}
+
+// ── S2 G — scan modes ─────────────────────────────────────────────────
+// One sensor, two lifetimes. Quick Scan sweeps and then deliberately waits;
+// Monitor Mode watches the same sensor until stopped. Neither starts or stops
+// the sensor itself — it has been listening since the server came up.
+let scanMode      = 'quick';   // 'quick' | 'monitor'
+let monitorTaskId = null;      // set while a monitor is running
+let activeTaskId  = null;      // S4 P3 (job 8): set while ANY discovery runs —
+                                // Quick Scan included — so Stop isn't monitor-only
+let monitorTimer  = null;      // elapsed clock for the live indicator
+let monitorStart  = 0;
+
+const MODE_HELP = {
+  quick: 'Sweeps the network, then listens for 75s so devices that only ' +
+         'announce themselves are caught.',
+  monitor: 'Sweeps once, then keeps listening. The map updates live as ' +
+           'devices appear, resolve their names, or go quiet.',
+};
+
+function setScanMode(mode) {
+  // Changing modes mid-run would leave a monitor orphaned server-side, so the
+  // switch is inert while something is running (the buttons are disabled too;
+  // this is the belt to that's braces).
+  if (document.getElementById('btn-discover').disabled) return;
+  scanMode = mode === 'monitor' ? 'monitor' : 'quick';
+  document.querySelectorAll('.topo-mode-btn').forEach(b =>
+    b.classList.toggle('is-active', b.dataset.mode === scanMode));
+  document.getElementById('mode-help').textContent = MODE_HELP[scanMode];
+  document.getElementById('btn-discover').innerHTML = scanMode === 'monitor'
+    ? '<i class="bi bi-broadcast me-2"></i>Start monitoring'
+    : '<i class="bi bi-radar me-2"></i>Discover Network';
+}
+
+// S3 P6 (job 5) — a newly-heard device raises a toast, distinct from the
+// ambient "Monitoring — N devices" status text which only updates on the
+// next snapshot and is easy to miss while looking at the map itself. Reuses
+// `base.html`'s existing toast-container rather than inventing a second
+// notification surface.
+function newDeviceToast(d) {
+  const label = (d.label && d.label !== d.ip) ? d.label : (d.mdns_name || d.ip);
+  const el = document.createElement('div');
+  el.className = 'toast align-items-center text-bg-primary border-0';
+  el.setAttribute('role', 'status');
+  el.dataset.bsAutohide = 'true';
+  el.dataset.bsDelay = '6000';
+  el.innerHTML =
+    '<div class="d-flex">' +
+      '<div class="toast-body"><i class="bi bi-broadcast me-2"></i>' +
+      `New device — ${esc(label)} <span class="opacity-75">(${esc(d.ip)})</span></div>` +
+      '<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>' +
+    '</div>';
+  document.querySelector('.toast-container').appendChild(el);
+  const t = bootstrap.Toast.getOrCreateInstance(el);
+  t.show();
+  el.addEventListener('hidden.bs.toast', () => el.remove());
+}
+
+// S7 P2 (#9b) — confirms a saved capture after Clear has wiped the map. The
+// map is gone by the time this shows, so it names the file: that filename is
+// the only remaining way to find what was just saved. Same container and
+// lifecycle as newDeviceToast above.
+function savedCaptureToast(count, filename) {
+  const el = document.createElement('div');
+  el.className = 'toast align-items-center text-bg-success border-0';
+  el.setAttribute('role', 'status');
+  el.dataset.bsAutohide = 'true';
+  el.dataset.bsDelay = '8000';
+  el.innerHTML =
+    '<div class="d-flex">' +
+      '<div class="toast-body"><i class="bi bi-check-circle me-2"></i>' +
+      `Saved ${count} device${count === 1 ? '' : 's'}` +
+      (filename ? ` to <span class="mono">${esc(filename)}</span>` : '') +
+      ' — map cleared.</div>' +
+      '<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>' +
+    '</div>';
+  document.querySelector('.toast-container').appendChild(el);
+  const t = bootstrap.Toast.getOrCreateInstance(el);
+  t.show();
+  el.addEventListener('hidden.bs.toast', () => el.remove());
+}
+
+// Show/hide the live indicator and its elapsed clock. Monitor-only — Quick
+// Scan has no "ongoing session" concept for this box to describe.
+function monitorIndicator(on, text) {
+  const box = document.getElementById('monitor-status');
+  box.style.display = on ? 'flex' : 'none';
+  document.querySelectorAll('.topo-mode-btn').forEach(b => b.disabled = on);
+  // S6 6.6: the SNMP box locks with the mode buttons, for the same reason. The
+  // flag was consumed at launch, so toggling it mid-run changes nothing on the
+  // server — a control that appears to arm or disarm active querying while a
+  // job is live, and silently does neither, is worse than one that is greyed.
+  document.getElementById('opt-snmp').disabled = on;
+  if (text) document.getElementById('monitor-status-text').textContent = text;
+
+  clearInterval(monitorTimer);
+  monitorTimer = null;
+  if (!on) return;
+  monitorStart = Date.now();
+  document.getElementById('monitor-elapsed').textContent = '0:00';
+  monitorTimer = setInterval(() => {
+    const s = Math.floor((Date.now() - monitorStart) / 1000);
+    document.getElementById('monitor-elapsed').textContent =
+      `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }, 1000);
+}
+
+// S4 P3 (job 8): show/hide the Stop control for whichever discovery is
+// currently running. Label differs by mode — "Stop scan" mid-sweep reads
+// oddly once the map is already up, "Stop monitoring" doesn't apply to a
+// Quick Scan at all.
+function stopButton(on, mode) {
+  const btn = document.getElementById('btn-stop-scan');
+  btn.style.display = on ? 'block' : 'none';
+  if (on) {
+    document.getElementById('btn-stop-scan-label').textContent =
+      mode === 'monitor' ? 'Stop monitoring' : 'Stop scan';
+  }
+}
+
+// Ask the server to wind the active discovery up. Cooperative by design: the
+// loop/sweep notices at its next checkpoint and sends a final `done` with the
+// last map and the reason it ended, so the canvas keeps what it was showing.
+async function stopActiveScan() {
+  if (!activeTaskId) return;
+  const btn = document.getElementById('btn-stop-scan');
+  btn.disabled = true;
+  if (monitorTaskId) {
+    document.getElementById('monitor-status-text').textContent = 'Stopping…';
+  } else {
+    document.getElementById('prog-phase').textContent = 'Stopping…';
+  }
+  try {
+    await fetch(`/api/network-discovery/stop/${activeTaskId}`, { method: 'POST' });
+  } catch (err) {
+    console.error('Stop failed:', err);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ── Discovery (SSE) ───────────────────────────────────────────────────
+async function startDiscovery() {
+  const target = document.getElementById('subnet-input').value.trim();
+  if (!target) return;
+
+  const mode = scanMode;
+  // S6 6.6: read at the moment of launch, not from remembered state. The tier
+  // transmits, so the value that reaches the server must be the one the box was
+  // showing when the operator pressed Discover.
+  const snmp = document.getElementById('opt-snmp').checked;
+  _enterDiscoveryView();
+
+  try {
+    const res = await fetch('/api/network-discovery/discover', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target, mode, snmp }),
+    });
+    if (!res.ok) throw new Error('Server error');
+    const { task_id } = await res.json();
+    attachToDiscovery(task_id, mode);
+  } catch (err) {
+    console.error('Discovery error:', err);
+    progStop();
+    monitorIndicator(false);
+    activeTaskId = null;
+    stopButton(false);
+    document.getElementById('topo-overlay').style.display = 'none';
+    document.getElementById('btn-discover').disabled      = false;
+  }
+}
+
+// Reset the canvas and show the loading overlay. Split out of startDiscovery
+// so a reattached discovery lands in exactly the same state.
+function _enterDiscoveryView() {
+  document.getElementById('btn-discover').disabled      = true;
+  document.getElementById('topo-overlay').style.display = 'flex';
+  document.getElementById('topo-stats').style.display   = 'none';
+  // S2 G: Monitor Mode skips the listen window (it is about to listen
+  // continuously), so showing a step it will never reach would leave the
+  // stepper permanently one short of finished.
+  const monitorRun = scanMode === 'monitor';
+  document.getElementById('prog-step-listen').style.display = monitorRun ? 'none' : '';
+  document.getElementById('prog-line-listen').style.display = monitorRun ? 'none' : '';
+  progReset();
+  hideScopeBanner();
+  if (typeof window.closeDetail === 'function') window.closeDetail();
+  const g = _rg();
+  if (g) g.clear();
+  document.getElementById('topo-empty').style.display = 'none';
+}
+
+// Plain-text labels for the sidebar breakdown — METHOD_LABELS above is HTML
+// badges sized for the detail panel, too loud repeated five times in a row.
+const METHOD_NAMES = {
+  arp_scapy: 'ARP scan (confirmed live)',
+  arp_table: 'ARP cache (may include stale entries)',
+  ping:      'Ping',
+  tcp:       'TCP probe',
+  passive:   'Overheard only',
+};
+
+// Paint the sidebar's result counters. Split out in S2 G because Monitor Mode
+// repaints them on every snapshot, not once at the end of a scan.
+function _paintStats(stats) {
+  if (!stats) return;
+  // S6 6.2: held so the export can name the target and carry the scan's own
+  // totals. Assigned here rather than at each call site because this is the
+  // one function every payload — scan, monitor snapshot, remote — paints
+  // through, so a stats block that reached the sidebar can never be missing
+  // from the export.
+  lastStats = stats;
+  document.getElementById('stat-total').textContent  = stats.total ?? 0;
+  document.getElementById('stat-risky').textContent  = stats.risky ?? 0;
+  document.getElementById('stat-ports').textContent  = stats.ports ?? 0;
+  document.getElementById('stat-subnet').textContent = stats.subnet ?? '';
+  document.getElementById('topo-stats').style.display = 'block';
+
+  // S3 P7 (job 6) — attribute the open-ports total to the devices carrying
+  // it, so the number can be checked rather than merely believed. Hidden
+  // when nothing has open ports: a row saying "no devices" under a "0" is
+  // noise, and the 0 already says it.
+  //
+  // Capped at four rows. On a wide scan this list is long and the sidebar is
+  // not where anyone enumerates it — the table view sorts by open ports and
+  // is one click away, so the overflow says how many are missing rather than
+  // growing the block until it pushes the rest of the stats off-screen.
+  const pbWrap = document.getElementById('stat-ports-by');
+  const pbRows = document.getElementById('stat-ports-by-rows');
+  const byHost = stats.ports_by_host || [];
+  if (!byHost.length) {
+    pbWrap.style.display = 'none';
+  } else {
+    const TOP = 4;
+    const shown = byHost.slice(0, TOP);
+    const rest  = byHost.length - shown.length;
+    pbRows.innerHTML = shown.map(e => `
+      <div style="display:flex;justify-content:space-between;font-size:11px;">
+        <span class="text-muted mono">${esc(e.ip)}</span>
+        <span class="fw-medium">${e.count}</span>
+      </div>
+    `).join('') + (rest > 0 ? `
+      <div style="font-size:10.5px;" class="text-muted">
+        +${rest} more device${rest === 1 ? '' : 's'} — see Table view
+      </div>` : '');
+    pbWrap.style.display = 'block';
+  }
+
+  // S5 P4 (job 3) — the listen window's evidence. `listened_for` and
+  // `heard_while_listening` were computed on every Quick Scan and rendered
+  // nowhere: the scan paused for over a minute and then could not say what
+  // pausing achieved, which reads as a hang followed by nothing. Painted
+  // before the early return below, which fires when no method reported.
+  const lsWrap = document.getElementById('stat-listen');
+  const listened = stats.listened_for || 0;
+  if (!listened) {
+    lsWrap.style.display = 'none';
+  } else {
+    const heard = stats.heard_while_listening || 0;
+    document.getElementById('stat-listen-rows').innerHTML = `
+      <div style="display:flex;justify-content:space-between;font-size:11px;">
+        <span class="text-muted">Listened for</span>
+        <span class="fw-medium">${listened}s</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;">
+        <span class="text-muted">Heard from</span>
+        <span class="fw-medium">${heard} device${heard === 1 ? '' : 's'}</span>
+      </div>` + (heard ? '' : `
+      <div style="font-size:10.5px;line-height:1.4;margin-top:2px;" class="text-muted">
+        Nothing announced itself — announcements are sporadic, not absent.
+      </div>`);
+    lsWrap.style.display = 'block';
+  }
+
+  // S2 H: "Total Hosts" alone can't explain a surprising jump in count — this
+  // answers "which tier actually found these" so a stale ARP-cache spike is
+  // visibly different from confirmed-live ARP replies, instead of both hiding
+  // inside one opaque number.
+  const rowsEl = document.getElementById('stat-methods');
+  const rows   = document.getElementById('stat-methods-rows');
+  const byMethod = stats.by_method || {};
+  const active = Object.entries(byMethod).filter(([, n]) => n > 0);
+  if (!active.length) { rowsEl.style.display = 'none'; return; }
+  rows.innerHTML = active.map(([method, n]) => `
+    <div style="display:flex;justify-content:space-between;font-size:11px;">
+      <span class="text-muted">${METHOD_NAMES[method] || method}</span>
+      <span class="fw-medium">${n}</span>
+    </div>
+  `).join('');
+  rowsEl.style.display = 'block';
+}
+
+// Attach to a discovery task's SSE stream.
+//
+// Discovery emits its ENTIRE result as one `done` event, so before the replay
+// buffer existed, being away when it fired destroyed the whole scan. The server
+// now retains that event, so this reattaches and collects it — whether the
+// discovery is still running or finished while the page was closed.
+function attachToDiscovery(taskId, mode) {
+  ArgusTasks.remember('network_discovery', taskId);
+
+  const isMonitor = mode === 'monitor';
+  // S2 G: the first snapshot builds the map; every one after it is applied as
+  // a diff. Rebuilding on each tick would be simpler and completely wrong —
+  // every node would jump to a new layout position and the whole point of
+  // watching (seeing *what changed*) would be lost. See applyLiveUpdate.
+  let mapBuilt = false;
+  let foundCount = 0;
+  if (isMonitor) monitorTaskId = taskId;
+  activeTaskId = taskId;
+  stopButton(true, mode);
+  {
+    const es = new EventSource(`/api/network-discovery/stream/${taskId}`);
+
+    es.addEventListener('progress', e => {
+      const d = JSON.parse(e.data);
+      progSet(d.phase, d.completed, d.total);
+      progMarkStep(PROG_STEP_OF[d.phase] || 'scan');
+
+      if (d.phase === 'listen') {
+        // The wait is a technique, not dead time — say what it is doing and
+        // count it down, or it reads as a hang at the end of every scan.
+        const left = Math.max(0, d.total - d.completed);
+        document.getElementById('prog-phase').textContent  =
+          `Phase 4 — Listening for announcements (${left}s left)`;
+        document.getElementById('prog-detail').textContent = d.ip;
+      } else if (d.phase === 'arp') {
+        document.getElementById('prog-phase').textContent  = 'Phase 1 — ARP scan (Scapy)';
+        document.getElementById('prog-detail').textContent = d.ip;
+      } else if (d.phase === 'arp_table') {
+        document.getElementById('prog-phase').textContent  = 'Phase 1 — Reading ARP table';
+        document.getElementById('prog-detail').textContent = d.ip;
+      } else if (d.phase === 'ping') {
+        document.getElementById('prog-phase').textContent  = 'Phase 2 — Ping & TCP sweep';
+        document.getElementById('prog-detail').textContent = `Checking ${d.ip}…`;
+        if (d.alive) {
+          foundCount++;
+          document.getElementById('prog-found').textContent =
+            `Found ${foundCount} host${foundCount !== 1 ? 's' : ''}`;
+        }
+      } else {
+        // scan: total is the ALIVE count, so it doubles as the live host
+        // counter — more accurate than the ping tally, which counts ARP-known
+        // hosts that never answered a probe.
+        document.getElementById('prog-phase').textContent  = 'Phase 3 — Port scan & fingerprint';
+        document.getElementById('prog-detail').textContent = `Scanning ${d.ip}…`;
+        if (d.total > 0) {
+          foundCount = d.total;
+          document.getElementById('prog-found').textContent =
+            `Scanning ${d.completed + 1} of ${d.total} host${d.total !== 1 ? 's' : ''}`;
+        }
+      }
+    });
+
+    // S2 G — Monitor Mode. Snapshots arrive for as long as the monitor runs;
+    // the first builds the map, the rest are diffed onto it.
+    es.addEventListener('snapshot', e => {
+      const d = JSON.parse(e.data);
+      const scope = d.stats.scan_scope || 'local';
+
+      if (!mapBuilt) {
+        mapBuilt = true;
+        progFinish();
+        progStop();
+        _pageRenderPayload(d.nodes, d.edges, scope);
+        showScopeBanner(scope, d.stats.message, d.stats.total);
+        document.getElementById('topo-overlay').style.display = 'none';
+        monitorIndicator(true, 'Monitoring — listening for announcements');
+      } else {
+        // Positions survive, so the eye can follow what actually changed: a
+        // node fading in, a `?` resolving to a name, a quiet device dimming.
+        const added = _pageApplyLiveUpdate(d.nodes, d.edges);
+        const changed = d.stats.changed || 0;
+        // S5 P4 (job 3) — `stats.quiet` was computed every tick and read by
+        // nothing. Dimmed nodes and dashed edges say *which* devices went
+        // quiet, but only on the graph: in Table view (S3 P5) there is no
+        // dimming at all, so without this line the state is invisible to
+        // anyone watching from the table. The count earns the six characters.
+        const quiet = d.stats.quiet || 0;
+        document.getElementById('monitor-status-text').textContent =
+          `Monitoring — ${d.stats.total} device${d.stats.total === 1 ? '' : 's'}` +
+          (changed ? `, ${changed} just heard` : '') +
+          (quiet ? `, ${quiet} quiet` : '');
+        // S3 P6 (job 5) — the status line above is ambient text that only
+        // updates on the next snapshot; a genuinely new device gets its own
+        // toast so it can't be missed while looking elsewhere on the page.
+        added.forEach(newDeviceToast);
+      }
+      _paintStats(d.stats);
+    });
+
+    es.addEventListener('done', e => {
+      es.close();
+      progFinish();
+      progStop();
+      // Result collected and about to be rendered — the handle has done its
+      // job, so a reload won't replay a map the user has already seen.
+      ArgusTasks.forget('network_discovery');
+      const d = JSON.parse(e.data);
+      const scope = d.stats.scan_scope || 'local';
+
+      // A monitor's `done` is its *ending*, not its result — the map on screen
+      // is already the one this payload carries. Re-rendering it would throw
+      // away every position the user has been watching, so a stopped monitor
+      // keeps its canvas and only swaps the indicator for the reason it ended.
+      if (isMonitor && mapBuilt) {
+        monitorIndicator(false);
+        monitorTaskId = null;
+        showScopeBanner(scope, d.stats.message, d.stats.total);
+      } else {
+        _pageRenderPayload(d.nodes, d.edges, scope);
+        showScopeBanner(scope, d.stats.message, d.stats.total);
+        // Empty remote result (nothing reachable) → keep the empty-state
+        // visible with the honest "no reply" headline, not a blank canvas.
+        if (!d.nodes.length) {
+          document.getElementById('topo-empty').style.display = 'flex';
+        }
+      }
+
+      _paintStats(d.stats);
+      monitorIndicator(false);
+      monitorTaskId = null;
+      activeTaskId  = null;
+      stopButton(false);
+      document.getElementById('topo-overlay').style.display = 'none';
+      document.getElementById('btn-discover').disabled       = false;
+    });
+
+    es.addEventListener('error', e => {
+      es.close();
+      progStop();
+      // An `expired` error means the id itself is dead (server restarted, or
+      // pruned past its TTL) — clear the handle so we stop chasing it.
+      let expired = false;
+      try { expired = !!(e.data && JSON.parse(e.data).expired); } catch (_) {}
+      if (expired) ArgusTasks.forget('network_discovery');
+      document.getElementById('prog-phase').textContent  = expired
+        ? 'That discovery is no longer available'
+        : 'Discovery failed';
+      document.getElementById('prog-detail').textContent = expired
+        ? 'The server was restarted or the result expired. Run it again.'
+        : 'Check console for details.';
+      monitorIndicator(false);
+      monitorTaskId = null;
+      activeTaskId  = null;
+      stopButton(false);
+      setTimeout(() => {
+        document.getElementById('topo-overlay').style.display = 'none';
+        document.getElementById('btn-discover').disabled       = false;
+      }, 2500);
+    });
+
+    es.onerror = () => {
+      es.close();
+      progStop();
+      // The connection dropped, not necessarily the task: a monitor is still
+      // running server-side, and its idle timeout collects it if we never come
+      // back. Clearing the indicator is the honest state — *this page* has
+      // stopped watching, whatever the server is still doing.
+      monitorIndicator(false);
+      monitorTaskId = null;
+      activeTaskId  = null;
+      stopButton(false);
+      document.getElementById('topo-overlay').style.display = 'none';
+      document.getElementById('btn-discover').disabled       = false;
+    };
+  }
+}
+
+// ── Reattach on load ──────────────────────────────────────────────────
+// Discovery keeps running server-side after you navigate away. If this tab
+// still holds its id, or the topbar pill sent us here with ?task=, pick it back
+// up — including a scan that finished while the page was closed, whose result
+// the replay buffer held for us.
+// Deferred to DOMContentLoaded because app.js — which defines ArgusTasks — is
+// loaded AFTER this block by base.html (it must stay last; see the note there).
+document.addEventListener('DOMContentLoaded', async function reattachDiscovery() {
+  const taskId = ArgusTasks.resolve('network_discovery');
+  if (!taskId) return;
+
+  // S2 G: a monitor is exactly the kind of task worth reattaching to — it may
+  // have been watching the whole time this tab was away. The mode has to come
+  // from the server, not from `scanMode`, which is whatever this fresh page
+  // happens to default to.
+  let taskMode = 'quick';
+  try {
+    const res = await fetch(`/api/tasks/${taskId}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('gone');
+    const status = await res.json();
+    const input  = document.getElementById('subnet-input');
+    if (input && status.target) input.value = status.target;
+    taskMode = status.mode || 'quick';
+  } catch (_) {
+    ArgusTasks.forget('network_discovery');   // dead id — don't retry it every load
+    return;
+  }
+
+  if (taskMode === 'monitor') setScanMode('monitor');
+  _enterDiscoveryView();
+  document.getElementById('prog-phase').textContent  = taskMode === 'monitor'
+    ? 'Reattaching to monitor…'
+    : 'Reattaching to discovery…';
+  document.getElementById('prog-detail').textContent = 'Catching up on progress';
+  attachToDiscovery(taskId, taskMode);
+});
+
+// ── Sidebar toggle ────────────────────────────────────────────────────
+// S7 P2 (#1): the resize handle writes an inline `style.width`, and an inline
+// width beats the `.collapsed` class rule that is supposed to shrink the rail.
+// So once the sidebar had been dragged even once, collapsing it flipped the
+// icon and the title while the sidebar itself did not move — the "stuck"
+// state. The inline width is therefore parked while collapsed and restored on
+// expand, rather than dropped: a user who sized the sidebar deliberately
+// should get *their* width back, not the 240px default.
+let _sidebarWidth = null;
+function toggleSidebar() {
+  const sidebar = document.getElementById('topo-sidebar');
+  const icon    = document.getElementById('sidebar-toggle-icon');
+  const collapsed = sidebar.classList.toggle('collapsed');
+  if (collapsed) {
+    _sidebarWidth = sidebar.style.width || null;
+    sidebar.style.width = '';
+  } else if (_sidebarWidth) {
+    sidebar.style.width = _sidebarWidth;
+  }
+  icon.className  = collapsed ? 'bi bi-chevron-right' : 'bi bi-chevron-left';
+  document.getElementById('sidebar-toggle').title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  // S3 P7: no cy.resize() here any more — React Flow watches its own
+  // container with a ResizeObserver, so the sidebar animation is picked up
+  // without the page telling it.
+}
+
+// ── Sidebar resize handle ─────────────────────────────────────────────
+(function () {
+  const handle  = document.getElementById('sidebar-resize-handle');
+  const sidebar = document.getElementById('topo-sidebar');
+  let dragging  = false;
+
+  handle.addEventListener('mousedown', e => {
+    dragging = true;
+    handle.classList.add('is-dragging');
+    document.body.style.cursor     = 'col-resize';
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const w = e.clientX - sidebar.getBoundingClientRect().left;
+    if (w >= 160 && w <= 520) {
+      sidebar.style.width = w + 'px';
+      sidebar.classList.remove('collapsed');
+      document.getElementById('sidebar-toggle-icon').className = 'bi bi-chevron-left';
+      // S7 P2 (#1): dragging expands, so the toggle's title must follow — it
+      // said "Expand sidebar" on an already-expanded rail otherwise. Keep the
+      // parked width in step too, or the next collapse/expand would restore a
+      // stale one.
+      document.getElementById('sidebar-toggle').title = 'Collapse sidebar';
+      _sidebarWidth = w + 'px';
+    }
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove('is-dragging');
+    document.body.style.cursor     = '';
+    document.body.style.userSelect = '';
+    // See the sidebar toggle: the renderer observes its own container.
+  });
+})();
+
+// ── Bug fix: overlay escape hatch ────────────────────────────────────
+document.getElementById('topo-overlay').addEventListener('dblclick', () => {
+  document.getElementById('topo-overlay').style.display   = 'none';
+  document.getElementById('btn-discover').disabled         = false;
+  progStop();   // overlay dismissed early — don't leave the clock ticking
+});
+
+// ── Legend (built from the same glyph/colour tables as the map) ───────
+// S4 P4 added `camera` and `ap` alongside the icon rebuild, taking the set to
+// 11. Note the classifier does not currently emit either one — "camera" is a
+// keyword that votes for `iot` (backend/core/fingerprint.py:370), and access
+// points are not distinguished from routers at all. The glyphs exist and are
+// wired end to end; teaching the classifier to produce these two types is
+// separate work and has not been done.
+const TYPE_LABELS = {
+  router: 'Router / Gateway', laptop: 'Laptop', desktop: 'Desktop',
+  mobile: 'Mobile', tv: 'TV', printer: 'Printer', server: 'Server',
+  iot: 'IoT', camera: 'Camera', ap: 'Access point', unknown: 'Unknown',
+};
+const RISK_LABELS = {
+  none: 'Clean', low: 'Low', medium: 'Medium', high: 'High',
+};
+
+// S3 P7: the legend reads the renderer's own generator rather than keeping a
+// copy — Session 2 Phase F found the legend and the map had silently
+// disagreed for a whole phase, and the fix was to keep one source, which is
+// why graph.js re-exports `nodeIconUri`. S5 P5 removed the second copy this
+// file used to fall back to when the bundle was missing (it had gone stale
+// unnoticed); `gen` is `null` in that case and callers say so instead.
+function _swatch(type, color, opts) {
+  const gen = window.ArgusGraph && window.ArgusGraph.nodeIconUri;
+  if (!gen) return '';
+  return `<span class="legend-swatch"><img src="${gen(type, color, 0, opts)}" ` +
+         `width="18" height="18" alt=""></span>`;
+}
+
+function buildLegend() {
+  // S5 P5: an unbuilt checkout (`window.ArgusGraph` not mounted) used to draw
+  // a silently stale icon design here; say so instead, once, the same way
+  // `_noGraph()` already does for the map itself.
+  if (!(window.ArgusGraph && window.ArgusGraph.nodeIconUri)) {
+    const note = '<div class="text-muted" style="font-size:12px;">Icon set unavailable — ' +
+      'graph renderer not built. Run <code>npm run build</code> in ' +
+      '<code>frontend/graph/</code>.</div>';
+    ['legend-types', 'legend-risk', 'legend-badges', 'legend-liveness'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = note;
+    });
+    return;
+  }
+  // Types: each real glyph in a neutral tone (shape carries the meaning here).
+  const types = document.getElementById('legend-types');
+  if (types) {
+    types.innerHTML = Object.keys(TYPE_LABELS).map(t =>
+      `<div class="legend-item">${_swatch(t, '#64748B')}${TYPE_LABELS[t]}</div>`
+    ).join('');
+  }
+  // Risk: one sample glyph (desktop) in each risk colour — colour carries it.
+  const risk = document.getElementById('legend-risk');
+  if (risk) {
+    risk.innerHTML = Object.keys(RISK_LABELS).map(r =>
+      `<div class="legend-item">${_swatch('desktop', RISK_COLORS[r])}${RISK_LABELS[r]}</div>`
+    ).join('');
+  }
+  // S2 F: corner-badge legend — each sample glyph actually carries the badge
+  // it explains, via the same nodeIconUri() the live map uses, so the legend
+  // can never drift out of sync with the render again the way the old
+  // box-shadow "amber halo" description did.
+  const badges = document.getElementById('legend-badges');
+  if (badges) {
+    const grey = '#64748B';
+    badges.innerHTML =
+      `<div class="legend-item">${_swatch('desktop', grey, { confidence: 'high' })}High confidence</div>` +
+      `<div class="legend-item">${_swatch('desktop', grey, { confidence: 'medium' })}Medium confidence</div>` +
+      `<div class="legend-item">${_swatch('desktop', grey, { confidence: 'low' })}Low / unknown confidence</div>` +
+      `<div class="legend-item">${_swatch('desktop', grey, { isSelf: true })}This machine</div>` +
+      `<div class="legend-item">${_swatch('desktop', grey, { selected: true })}Selected</div>`;
+  }
+  // S4 P4 — online / offline. The one distinction the legend did not explain,
+  // and now the one carrying the most weight: four cues separate them (colour,
+  // stroke weight, dash, and a slow pulse the swatch cannot show).
+  //
+  // Both samples come from the same nodeIconUri() the map draws with, so the
+  // offline swatch is genuinely thinner and dashed rather than being described
+  // as such — the S2 F lesson about the legend drifting from the render.
+  //
+  // The offline colour is read from --graph-offline rather than hardcoded,
+  // because it differs per theme by design: offline means "faded toward the
+  // page background", which is pale on light and dark on dark.
+  const live = document.getElementById('legend-liveness');
+  if (live) {
+    const off = (window.ArgusGraph && window.ArgusGraph.offlineStroke)
+      ? window.ArgusGraph.offlineStroke()
+      : getComputedStyle(document.documentElement)
+          .getPropertyValue('--graph-offline').trim() || '#C2CBD6';
+    live.innerHTML =
+      `<div class="legend-item">${_swatch('desktop', RISK_COLORS.none)}Online — confirmed now</div>` +
+      `<div class="legend-item">${_swatch('desktop', off, { offline: true })}Offline — not confirmed</div>`;
+  }
+}
+
+// ── Theme changes ────────────────────────────────────────
+// S3 P7 deleted the `argus:themechange` handler that used to live here. It
+// existed because Cytoscape painted node labels onto a canvas and so could
+// not see CSS tokens — the label colour and its halo had to be handed to it
+// in JS and re-handed on every toggle. React Flow renders DOM, so the label
+// is styled by `--text-primary` / `--bg-app` in graph.css and re-themes with
+// the rest of the page for free. THEME_CANVAS survives only for the PNG
+// export, which paints onto a canvas of its own.
+//
+// **S4 P4 brings back a narrow version, for the legend only.** The map itself
+// still needs nothing: nodes stroke in `currentColor` and stale edges use an
+// inline `var(--graph-offline)`, both of which the browser re-resolves on a
+// toggle. But the legend's swatches are `<img>` data-URIs with the colour
+// baked into the URI at build time — a rasterised image cannot re-resolve
+// anything. That did not matter while every swatch used a fixed neutral grey;
+// it matters now that one of them is deliberately theme-dependent.
+//
+// Rebuilding the legend is cheap (a dozen data-URIs) and keeps the offline
+// swatch honest. Scoped to exactly that: no node styling is touched here.
+document.addEventListener('argus:themechange', () => buildLegend());
+
+// ── S2 E — synthetic demo loader ──────────────────────────────────────
+// Reached only by typing `/network-discovery?demo=200` — never linked from the UI.
+// Fake devices sitting in the shipping product would be read as real
+// discoveries, so this stays a URL you have to know about, and every synthetic
+// map carries a permanent red banner saying nothing on it is real.
+async function loadSyntheticDemo(size) {
+  try {
+    const res = await fetch(`/api/network-discovery/synthetic?size=${encodeURIComponent(size)}`);
+    if (!res.ok) throw new Error('synthetic endpoint failed');
+    const d = await res.json();
+
+    const t0 = performance.now();
+    _pageRenderPayload(d.nodes, d.edges, 'local');
+    const ms = Math.round(performance.now() - t0);
+
+    // S7 P5 (#16): a chip like the others, but deliberately NOT collapsed
+    // behind an `i`. Every other chip summarises something true about a real
+    // scan; this one says the map is invented, and that claim has to be
+    // readable without opening anything — hence `.is-loud`, which keeps the
+    // full sentence on the canvas.
+    renderChip(document.getElementById('scope-banner'), {
+      cls:   'mode-chip-yellow is-loud',
+      icon:  'bi-cone-striped',
+      label: `SYNTHETIC DATA — ${d.stats.total} invented devices, nothing here is real`,
+      title: 'Synthetic data',
+      text:  `${d.stats.total} invented devices for graph testing. Nothing here was ` +
+             `discovered on a real network. (rendered in ${ms}ms)`,
+    });
+
+    document.getElementById('stat-total').textContent  = d.stats.total;
+    document.getElementById('stat-risky').textContent  = d.stats.risky;
+    document.getElementById('stat-ports').textContent  = d.stats.ports;
+    document.getElementById('stat-subnet').textContent = d.stats.subnet;
+    document.getElementById('topo-stats').style.display = 'block';
+    // This path paints the counters itself rather than going through
+    // _paintStats, so the export's copy has to be set here too — and it
+    // carries `synthetic: true`, which is what makes an exported demo say so
+    // in the file instead of losing the on-screen banner at the door.
+    lastStats = d.stats;
+    console.info(`[argus] synthetic demo: ${d.stats.total} nodes rendered in ${ms}ms`);
+  } catch (err) {
+    console.error('Synthetic demo failed:', err);
+  }
+}
+
+// ── Boot ─────────────────────────────────────────────────
+buildLegend();
+loadCapabilities();
+
+// S3 P7 — renderer readiness. S7 P3 — and now panel readiness too.
+//
+// The bundle mounts on DOMContentLoaded, so there is a window in which the
+// page is live but the component tree does not exist yet. A payload arriving
+// in that window would simply be dropped — the map would stay empty while the
+// sidebar counted devices.
+//
+// A reattached scan is exactly that case: `reattachDiscovery()` runs on
+// DOMContentLoaded and its first snapshot can land in the same tick as the
+// mount. So the last payload is remembered and replayed once the bundle
+// announces itself.
+//
+// S7 P3 made this window matter more, not less. It used to cover the graph
+// only — the table kept its own copy of the payload and was fed before the
+// seam call, so it survived an early snapshot on its own. Now the table is
+// part of the same tree, so this replay is what keeps *both* views honest
+// after a reattach.
+let _pendingPayload = null;
+window.addEventListener('argus:graph-ready', () => {
+  // S7 P5 (#9c): nothing to re-enable here any more. The map exports live in
+  // the canvas toolbar's export menu and check `_rg()` when clicked, so a
+  // click before the renderer attaches reports "nothing to export yet" rather
+  // than needing a button to be disabled up front.
+  // Rebuilt now that the renderer's generator is available, so the swatches
+  // come from the same code the map draws with rather than this page's copy.
+  buildLegend();
+  if (_pendingPayload) {
+    const { nodes, edges, scope } = _pendingPayload;
+    _pendingPayload = null;
+    _pageRenderPayload(nodes, edges, scope);
+  }
+});
+
+// Dev-only: /network-discovery?demo=500
+(function () {
+  const demo = new URLSearchParams(location.search).get('demo');
+  if (!demo) return;
+  // Deferred by a task past DOMContentLoaded so the tree has mounted. S7 P3
+  // moved graph.js above this script, so its DOMContentLoaded listener now
+  // registers (and therefore runs) first — but the deferral stays, because
+  // "the listener ran" and "React has committed its first render" are not the
+  // same instant, and the demo renders straight into the mounted tree.
+  document.addEventListener('DOMContentLoaded',
+    () => setTimeout(() => loadSyntheticDemo(demo), 0));
+})();
+</script>
+{% endblock %}

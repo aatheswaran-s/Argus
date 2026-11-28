@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}{{ h.host }}{% endblock %}
+
+{#- S8 P4. One host: what is open on it now, what was found, and what changed.
+
+    "Now" means as of its most recent scan, and the page says so rather than
+    implying live state — Argus knows what the last scan saw, not what is true
+    this second, and a pane that blurred the two would be claiming a capability
+    the scanner does not have. -#}
+
+{% from "base.html" import project_crumb with context %}
+{% block breadcrumb %}
+  {{ project_crumb() }}
+  {#- No class: `.topbar-crumbs a` already styles the trail's links. -#}
+  <a href="/hosts">Hosts</a>
+  <span class="crumb-sep" aria-hidden="true">/</span>
+  <span class="crumb-current">{{ h.host }}</span>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title host-title">
+      <span class="risk-dot risk-{{ h.risk_class }}" aria-hidden="true"></span>
+      {{ h.host }}
+    </h1>
+    <p class="page-subtitle">
+      {{ h.port_count }} open port{{ '' if h.port_count == 1 else 's' }},
+      {{ h.finding_count }} finding{{ '' if h.finding_count == 1 else 's' }}
+      as of the latest of {{ h.scan_count }} scan{{ '' if h.scan_count == 1 else 's' }}.
+      {%- if h.vendor or h.mac %}
+      Network discovery knows this address as
+      {% if h.vendor %}{{ h.vendor }}{% else %}{{ h.mac }}{% endif %}{% if h.device_type %} ({{ h.device_type }}){% endif %}.
+      {%- endif %}
+    </p>
+  </div>
+  <div class="header-actions">
+    <a class="btn btn-outline-secondary btn-sm" href="/scans/{{ h.last_scan_id }}">
+      <i class="bi bi-clock-history me-1" aria-hidden="true"></i>Latest scan
+    </a>
+    <a class="btn btn-primary btn-sm" href="/scan?target={{ h.host | urlencode }}">
+      <i class="bi bi-radar me-1" aria-hidden="true"></i>Rescan
+    </a>
+  </div>
+</div>
+
+<div class="host-grid">
+  <div class="host-main">
+    {#- Open ports. Coloured by service risk through the same classifier the
+        dashboard's exposure list uses, so telnet reads the same on both. -#}
+    <section class="surface host-panel">
+      <h2 class="panel-title">
+        Open ports
+        <span class="panel-note">as of {{ h.last_seen | dt }}</span>
+      </h2>
+      {% if h.ports %}
+      <ul class="port-list" role="list">
+        {% for p in h.ports %}
+        <li class="port-row risk-{{ p.risk_class }}">
+          <span class="port-num">{{ p.port }}<span class="port-proto">/{{ p.protocol or 'tcp' }}</span></span>
+          <span class="port-service">{{ p.service or 'unknown' }}</span>
+          {% if p.banner %}<span class="port-banner" title="{{ p.banner }}">{{ p.banner }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="panel-empty">The latest scan found no open ports in the range it covered.</p>
+      {% endif %}
+    </section>
+
+    {#- Findings. The honesty note is carried from the dashboard's existing
+        wording, and is not decoration: most of these are inferred from a
+        banner, and a page that presents an inference as a confirmed
+        vulnerability is the exact failure this project's honesty rule
+        forbids. -#}
+    <section class="surface host-panel">
+      <h2 class="panel-title">
+        Findings
+        {% if h.confirmed_count %}<span class="panel-note">{{ h.confirmed_count }} confirmed</span>{% endif %}
+      </h2>
+      {% if h.findings %}
+      <ul class="finding-list" role="list">
+        {% for f in h.findings %}
+        <li class="finding-row">
+          <div class="finding-head">
+            <span class="pill pill-sev-{{ (f.severity or 'unknown') | lower }}">
+              {{ f.severity or 'Unrated' }}
+            </span>
+            <span class="finding-name">{{ f.name }}</span>
+            {% if f.confirmed %}
+            <span class="tag tag-confirmed" title="Verified by a probe, not inferred from a banner">Confirmed</span>
+            {% else %}
+            <span class="tag tag-potential" title="Inferred from a service banner — may be wrong">Potential</span>
+            {% endif %}
+            {% if f.kev %}<span class="tag tag-kev" title="CISA Known Exploited Vulnerabilities">KEV</span>{% endif %}
+          </div>
+          {% if f.cve %}<div class="finding-cve">{{ f.cve }}{% if f.cvss %} · CVSS {{ f.cvss }}{% endif %}</div>{% endif %}
+          {% if f.description %}<p class="finding-body">{{ f.description }}</p>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="panel-caveat">
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+        Potential findings are inferred from service banners and can be wrong — a
+        patched service often still advertises its original version. Confirm before acting.
+      </p>
+      {% else %}
+      <p class="panel-empty">
+        Nothing found on the latest scan. That is not proof the host is clean — it
+        means the ports scanned exposed nothing Argus recognises.
+      </p>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="host-side">
+    {#- The risk score and every point behind it (`risk.host_risk`): open
+        ports, CVSS-weighted findings and CISA KEV status. Deterministic, so the
+        same latest scan always explains itself the same way. -#}
+    <section class="surface host-panel">
+      <h2 class="panel-title">
+        Risk score
+        <span class="pill pill-risk-{{ h.risk_class }}">{{ h.risk_label }} <span class="mono">{{ h.risk_score }}</span></span>
+      </h2>
+      {% if h.risk_breakdown %}
+      <ul class="risk-breakdown" role="list">
+        {% for r in h.risk_breakdown %}
+        <li><span class="mono">+{{ r.points }}</span> {{ r.reason }}</li>
+        {% endfor %}
+      </ul>
+      <p class="panel-note">Out of 100 (capped). CVSS &times; 2 per finding,
+        +15 per CISA KEV finding, plus points per exposed port.</p>
+      {% else %}
+      <p class="panel-note">Nothing open and nothing found in the latest scan.</p>
+      {% endif %}
+    </section>
+
+    <section class="surface host-panel">
+      <h2 class="panel-title">Summary</h2>
+      <dl class="host-facts">
+        <dt>First seen</dt><dd>{{ h.first_seen | dt }}</dd>
+        <dt>Last seen</dt><dd>{{ h.last_seen | dt }}</dd>
+        <dt>Times scanned</dt><dd>{{ h.scan_count }}</dd>
+        {% if h.mac %}<dt>MAC</dt><dd class="mono">{{ h.mac }}</dd>{% endif %}
+        {% if h.vendor %}<dt>Vendor</dt><dd>{{ h.vendor }}</dd>{% endif %}
+        {% if h.device_type %}<dt>Type</dt><dd>{{ h.device_type }}</dd>{% endif %}
+      </dl>
+    </section>
+
+    {#- The timeline. Each entry says what CHANGED against the scan before it,
+        which is what makes a list of dates worth reading. The first scan has
+        nothing to compare against and says so rather than reporting every port
+        as newly open. -#}
+    <section class="surface host-panel">
+      <h2 class="panel-title">History</h2>
+      <ol class="timeline" role="list">
+        {% for e in h.timeline %}
+        <li class="timeline-entry">
+          <div class="timeline-when">
+            <a href="/scans/{{ e.scan_id }}">{{ e.when | dt }}</a>
+            <span class="timeline-meta">ports {{ e.range }} · {{ e.port_count }} open · {{ e.finding_count }} findings</span>
+          </div>
+          {% if e.first %}
+          <p class="timeline-change neutral">First scan of this host — nothing to compare against.</p>
+          {% else %}
+            {% set unchanged = not (e.ports_opened or e.ports_closed or e.findings_new or e.findings_gone) %}
+            {% if unchanged %}
+            <p class="timeline-change neutral">No change since the previous scan.</p>
+            {% else %}
+            <ul class="timeline-changes" role="list">
+              {% if e.findings_new %}
+              <li class="change worse">
+                {{ e.findings_new | length }} new finding{{ '' if e.findings_new | length == 1 else 's' }}:
+                {{ e.findings_new | join(', ') }}
+              </li>
+              {% endif %}
+              {% if e.ports_opened %}
+              <li class="change worse">
+                Port{{ '' if e.ports_opened | length == 1 else 's' }} newly open:
+                {{ e.ports_opened | join(', ') }}
+              </li>
+              {% endif %}
+              {% if e.ports_closed %}
+              <li class="change better">
+                Port{{ '' if e.ports_closed | length == 1 else 's' }} no longer open:
+                {{ e.ports_closed | join(', ') }}
+              </li>
+              {% endif %}
+              {% if e.findings_gone %}
+              <li class="change better">
+                {{ e.findings_gone | length }} finding{{ '' if e.findings_gone | length == 1 else 's' }} gone:
+                {{ e.findings_gone | join(', ') }}
+              </li>
+              {% endif %}
+            </ul>
+            {% endif %}
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+      {% if h.timeline_truncated %}
+      <p class="panel-note timeline-more">
+        {{ h.timeline_truncated }} older scan{{ '' if h.timeline_truncated == 1 else 's' }} not shown.
+      </p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

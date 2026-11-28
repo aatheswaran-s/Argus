@@ -1,0 +1,312 @@
+{% extends "base.html" %}
+{% block title %}Projects{% endblock %}
+
+{#- S8 P2. The projects index.
+
+    The table is rendered SERVER-SIDE and complete, unlike /scans which mounts
+    Tabulator over a JSON endpoint. Two reasons, and they are specific to this
+    page rather than a preference: an operator has tens of projects where they
+    have hundreds of scans, so there is nothing to paginate; and this is the
+    page that says "here is everything you own", which should not depend on a
+    second request succeeding. Sorting and filtering run over the rows already
+    in the page (app.js), so with JS off the page still lists every project —
+    it just stops re-ordering them.
+
+    The `scope` column named in the spec is deliberately absent. Scope was cut
+    in the same document, and rendering a column with no data behind it would
+    mean inventing a number — which is the one thing this project's honesty
+    rule forbids outright. -#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Projects</h1>
+    <p class="page-subtitle">
+      Every engagement you own. A scan belongs to one project; unassigned scans stay reachable below.
+    </p>
+  </div>
+  <button class="btn btn-primary" type="button"
+          data-bs-toggle="modal" data-bs-target="#projectModal"
+          id="newProjectBtn">
+    <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New Project
+  </button>
+</div>
+
+{% if created or updated or deleted %}
+<div class="alert alert-success py-2 px-3 mb-4 d-flex align-items-center gap-2" role="status">
+  <i class="bi bi-check-circle" aria-hidden="true"></i>
+  {% if created %}Project created, and it is now your current project.
+  {% elif updated %}Project updated.
+  {% else %}Project deleted. Its scans are still here, filed as Unassigned.
+  {% endif %}
+</div>
+{% endif %}
+
+{% if projects %}
+<div class="toolbar" id="projectsToolbar">
+  {#- Status filter. Server-rendered counts, so the numbers are right before any
+      JS runs; app.js only hides rows. -#}
+  <div class="seg" role="group" aria-label="Filter by status">
+    <button type="button" class="active" data-status="all">
+      All <span class="count">{{ status_counts.all }}</span>
+    </button>
+    {% for s in statuses %}
+    <button type="button" data-status="{{ s }}">
+      {{ s | capitalize }} <span class="count">{{ status_counts[s] }}</span>
+    </button>
+    {% endfor %}
+  </div>
+
+  <label class="filter-box">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <span class="visually-hidden">Filter projects by name or client</span>
+    <input type="search" id="projectFilter" autocomplete="off"
+           placeholder="Filter by name or client…" />
+  </label>
+
+  <div class="toolbar-spacer"></div>
+
+  {#- Real links, not JS buttons: the view mode is in the URL, so it survives a
+      reload and can be bookmarked, and the toggle works with JS off. -#}
+  <div class="view-toggle" role="group" aria-label="View">
+    <a href="/projects" class="{% if view_mode == 'table' %}active{% endif %}"
+       aria-label="Table view" title="Table view">
+      <i class="bi bi-table" aria-hidden="true"></i>
+    </a>
+    <a href="/projects?view=cards" class="{% if view_mode == 'cards' %}active{% endif %}"
+       aria-label="Card view" title="Card view">
+      <i class="bi bi-grid-1x2" aria-hidden="true"></i>
+    </a>
+  </div>
+</div>
+
+{% if view_mode == 'table' %}
+<div class="table-wrap">
+  <table class="projects-table" id="projectsTable">
+    <thead>
+      <tr>
+        <th><button type="button" class="th-sort" data-sort="name" data-type="text">
+          Project <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th>Status</th>
+        <th class="num"><button type="button" class="th-sort" data-sort="findings" data-type="num">
+          Findings <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th class="num"><button type="button" class="th-sort" data-sort="hosts" data-type="num">
+          Hosts <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th class="num"><button type="button" class="th-sort" data-sort="scans" data-type="num">
+          Scans <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th class="is-sorted" data-default-sort="desc">
+          <button type="button" class="th-sort" data-sort="activity" data-type="num">
+          Last activity <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in projects %}
+      {#- Sort keys ride as data-* attributes because the visible cells are
+          formatted for reading: "Aug 09, 2026 18:12" sorts alphabetically into
+          nonsense, which is exactly the bug S7 P2 #5 fixed on the scans page.
+          The raw ISO timestamp sorts correctly as a string, so it is what the
+          comparator sees. -#}
+      <tr data-status="{{ p.status }}"
+          data-name="{{ p.name | lower }}"
+          data-client="{{ p.client | lower }}"
+          data-findings="{{ p.finding_count }}"
+          data-hosts="{{ p.host_count }}"
+          data-scans="{{ p.scan_count }}"
+          data-activity="{{ p.last_activity or '' }}">
+        <td>
+          <div class="p-name">
+            <span class="p-dot" {% if p.colour %}style="background: {{ p.colour }}"{% endif %}></span>
+            <span>
+              <a href="/scans?project={{ p.id }}">{{ p.name }}</a>
+              {% if p.client %}<span class="p-client">{{ p.client }}</span>{% endif %}
+            </span>
+          </div>
+        </td>
+        <td><span class="pill pill-{{ p.status }}">{{ p.status | capitalize }}</span></td>
+        <td class="num {% if not p.finding_count %}zero{% endif %}">{{ p.finding_count }}</td>
+        <td class="num {% if not p.host_count %}zero{% endif %}">{{ p.host_count }}</td>
+        <td class="num {% if not p.scan_count %}zero{% endif %}">{{ p.scan_count }}</td>
+        <td class="when {% if not p.last_activity %}stale{% endif %}">
+          {% if p.last_activity %}{{ p.last_activity | dt }}{% else %}Never scanned{% endif %}
+        </td>
+        <td>
+          <div class="row-actions">
+            {#- The edit button carries the project's whole record in data-*,
+                so the modal opens filled in without a second request. -#}
+            <button type="button" class="icon-btn js-edit-project"
+                    data-bs-toggle="modal" data-bs-target="#projectModal"
+                    data-id="{{ p.id }}"
+                    data-name="{{ p.name }}"
+                    data-client="{{ p.client }}"
+                    data-status="{{ p.status }}"
+                    data-colour="{{ p.colour }}"
+                    data-notes="{{ p.notes }}"
+                    aria-label="Edit {{ p.name }}" title="Edit">
+              <i class="bi bi-pencil" aria-hidden="true"></i>
+            </button>
+            {#- A POST form with a confirm, not a link. Deleting over GET means
+                any prefetch can do it; the confirm says what survives, because
+                "delete project" reads like it takes the scans with it. -#}
+            <form method="post" action="/projects/{{ p.id }}/delete"
+                  onsubmit="return confirm('Delete “{{ p.name }}”?\n\nIts {{ p.scan_count }} scan(s) are kept and filed as Unassigned.');">
+              <button type="submit" class="icon-btn icon-btn-danger"
+                      aria-label="Delete {{ p.name }}" title="Delete">
+                <i class="bi bi-trash" aria-hidden="true"></i>
+              </button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+
+      {#- Unassigned. A row rather than a footnote, because it holds the scans
+          that predate this phase — omitting it would make a page titled
+          "everything you own" silently drop most of the database. Not filtered
+          or sorted with the rest: it is not a project, and letting it sort into
+          the middle of the list would imply it is one. -#}
+      {% if unassigned.scan_count %}
+      <tr class="unassigned">
+        <td>
+          <div class="p-name">
+            <span class="p-dot p-dot-none"></span>
+            <span>
+              <a href="/scans">Unassigned</a>
+              <span class="unassigned-note">Scans that belong to no project</span>
+            </span>
+          </div>
+        </td>
+        <td><span class="pill pill-none">—</span></td>
+        <td class="num {% if not unassigned.finding_count %}zero{% endif %}">{{ unassigned.finding_count }}</td>
+        <td class="num {% if not unassigned.host_count %}zero{% endif %}">{{ unassigned.host_count }}</td>
+        <td class="num">{{ unassigned.scan_count }}</td>
+        <td class="when stale">
+          {% if unassigned.last_activity %}{{ unassigned.last_activity | dt }}{% else %}—{% endif %}
+        </td>
+        <td></td>
+      </tr>
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+{#- Shown by app.js when the text filter matches nothing. An empty table with no
+    explanation reads as "you have no projects", which would be false. -#}
+<p class="filter-empty d-none" id="filterEmpty">
+  No project matches that filter.
+</p>
+
+{% else %}
+<div class="card-grid" id="projectsCards">
+  {% for p in projects %}
+  <article class="p-card" data-status="{{ p.status }}"
+           data-name="{{ p.name | lower }}" data-client="{{ p.client | lower }}">
+    <div class="p-card-head">
+      <span class="p-dot" {% if p.colour %}style="background: {{ p.colour }}"{% endif %}></span>
+      <div class="p-card-title">
+        <a href="/scans?project={{ p.id }}">{{ p.name }}</a>
+        {% if p.client %}<span class="p-client">{{ p.client }}</span>{% endif %}
+      </div>
+      <span class="pill pill-{{ p.status }}">{{ p.status | capitalize }}</span>
+    </div>
+    <div class="p-card-stats">
+      <div class="p-stat">
+        <span class="v {% if not p.finding_count %}zero{% endif %}">{{ p.finding_count }}</span>
+        <span class="k">Findings</span>
+      </div>
+      <div class="p-stat">
+        <span class="v {% if not p.host_count %}zero{% endif %}">{{ p.host_count }}</span>
+        <span class="k">Hosts</span>
+      </div>
+      <div class="p-stat">
+        <span class="v {% if not p.scan_count %}zero{% endif %}">{{ p.scan_count }}</span>
+        <span class="k">Scans</span>
+      </div>
+    </div>
+    <div class="p-card-foot">
+      {% if p.last_activity %}Last activity {{ p.last_activity | dt }}{% else %}Never scanned{% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% else %}
+{#- Empty state. Says what a project is FOR, not just that there are none — and
+    names the existing scans by count, so an operator upgrading into this phase
+    can see their history was not lost. -#}
+<div class="surface empty-state">
+  <div class="empty-state-icon"><i class="bi bi-folder" aria-hidden="true"></i></div>
+  <h3 class="empty-state-title">No projects yet</h3>
+  <p class="empty-state-body">
+    A project groups the scans of one engagement, so counts mean something —
+    "108 open ports" across a home router and a client's network is a number
+    with no referent.
+    {% if unassigned.scan_count %}
+    Your {{ unassigned.scan_count }} existing scan{{ 's' if unassigned.scan_count != 1 }}
+    stay{{ '' if unassigned.scan_count != 1 else 's' }} reachable as Unassigned until you file
+    {{ 'them' if unassigned.scan_count != 1 else 'it' }}.
+    {% endif %}
+  </p>
+  <button class="btn btn-primary btn-sm" type="button"
+          data-bs-toggle="modal" data-bs-target="#projectModal">
+    <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Create your first project
+  </button>
+</div>
+{% endif %}
+
+{#- Create/edit modal. One form for both: the action is rewritten by app.js when
+    the edit button opens it, so there is one set of fields to keep correct
+    rather than two that can drift apart. -#}
+<div class="modal fade" id="projectModal" tabindex="-1"
+     aria-labelledby="projectModalTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="/projects/create" id="projectForm">
+      <div class="modal-header">
+        <h5 class="modal-title" id="projectModalTitle">New project</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label class="form-label" for="projectName">Name</label>
+          <input class="form-control" id="projectName" name="name" required
+                 maxlength="120" autocomplete="off" placeholder="Acme Q3 External" />
+        </div>
+        <div class="form-row">
+          <label class="form-label" for="projectClient">Client <span class="form-optional">optional</span></label>
+          <input class="form-control" id="projectClient" name="client"
+                 maxlength="120" autocomplete="off" placeholder="Acme Corp" />
+        </div>
+        <div class="form-row form-row-split">
+          <div>
+            <label class="form-label" for="projectStatus">Status</label>
+            <select class="form-select" id="projectStatus" name="status">
+              {% for s in statuses %}
+              <option value="{{ s }}">{{ s | capitalize }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="form-label" for="projectColour">Colour</label>
+            {#- A colour input rather than a palette of swatches: the dot is a
+                recognition aid in the switcher, and which colour means which
+                engagement is the operator's own association to make. -#}
+            <input class="form-control form-colour" type="color"
+                   id="projectColour" name="colour" value="#2563EB" />
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-label" for="projectNotes">Notes <span class="form-optional">optional</span></label>
+          <textarea class="form-control" id="projectNotes" name="notes"
+                    rows="3" maxlength="4000"
+                    placeholder="Scope, contacts, anything worth remembering next session."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm" id="projectSubmit">Create project</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

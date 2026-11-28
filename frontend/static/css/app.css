@@ -1,0 +1,5049 @@
+/* =======================================================================
+   Argus Dashboard — Design System
+   Source of truth: docs/UI_GUIDELINES.md
+   ======================================================================= */
+
+/* ── Custom Properties (all UI_GUIDELINES tokens) ──────────────────── */
+:root {
+  /* Surfaces / neutrals */
+  --bg-app:     #F5F7FA;
+  --bg-surface: #FFFFFF;
+  --bg-subtle:  #F8FAFC;
+  --bg-sidebar: #111827;
+  --border:     #E2E8F0;
+  --border-subtle: #F1F5F9;
+
+  /* Text */
+  --text-primary:   #1E293B;
+  --text-secondary: #64748B;
+  --text-muted:     #94A3B8;
+
+  /* Brand */
+  --primary:       #2563EB;
+  --primary-hover: #1D4ED8;
+  --primary-soft:  #EFF6FF;
+
+  /* Semantic */
+  --success: #16A34A; --success-soft: #DCFCE7; --success-text: #166534;
+  --warning: #F59E0B; --warning-soft: #FEF3C7; --warning-text: #92400E;
+  --danger:  #DC2626; --danger-soft:  #FEE2E2; --danger-text:  #991B1B;
+  --high:    #EA580C; --high-soft:    #FFEDD5; --high-text:    #9A3412;
+  --info:    #0284C7; --info-soft:    #E0F2FE; --info-text:    #075985;
+
+  /* Spacing */
+  --sp-1: 4px;  --sp-2: 8px;   --sp-3: 12px;
+  --sp-4: 16px; --sp-5: 24px;  --sp-6: 32px;
+  --sp-7: 40px;
+
+  /* Radii */
+  --r-sm: 4px; --r-md: 8px; --r-lg: 12px; --r-pill: 999px;
+
+  /* Shadows */
+  --sh-sm: 0 1px 2px rgba(16,24,40,.05);
+  --sh-md: 0 2px 8px rgba(16,24,40,.08);
+  --sh-lg: 0 8px 24px rgba(16,24,40,.12);
+
+  /* Layout */
+  --sidebar-w:    248px;
+  --sidebar-coll:  64px;
+  --topbar-h:      60px;
+
+  /* The reading-measure cap for .page-content, centred inside whatever the
+     sidebar leaves. 1400px was set when the cap was left-aligned and the
+     right-hand gutter absorbed everything above it; centred, a wider cap is
+     what stops a 1080p-and-up window looking like a narrow column with the
+     page crammed into it. Raised at the two widths below rather than removed —
+     an uncapped measure makes a table row a full metre of eye travel. */
+  --content-max: 1600px;
+
+  /* Theme-dependent values that are NOT part of the light palette proper.
+     Declared here so the dark block below has a matching pair to override —
+     see the dark block for what each one is for. */
+  --topo-glass:   rgba(255, 255, 255, 0.82);
+  --topo-scrim:   rgba(248, 250, 252, .88);
+  --scan-scrim:   rgba(15, 23, 42, .6);
+  --on-sidebar:   #F9FAFB;
+  --row-highlight-hover: #DBEAFE;
+  --pill-hover-bg: #E0EBFF;
+
+  /* Graph (S4 P4). Both are read by graph.css, which is inlined into the graph
+     bundle and can only see tokens declared here.
+
+     --graph-offline is the stroke for a device the map cannot currently
+     confirm. It is a TOKEN, not a literal, because "offline" is defined as
+     *faded toward the page background* — pale here, dark in the dark block.
+     Specifying it as "dark grey" instead would make an offline node the
+     highest-contrast thing on a light page, i.e. read as MORE present than a
+     live one. See UI_GUIDELINES §2.1 "Encoding presence: coloured vs faded".
+
+     --graph-dot is the canvas dot grid, split off from --border because the
+     two want different things: --border is a 1px divider against a card, the
+     dot grid is a texture tiled across a whole canvas. Sharing the token gave
+     the dark grid ~40% more contrast above 1.0 than the light one (1.151 vs
+     1.105 at opacity .5) — the "looks opaque" report. */
+  --graph-offline: #C2CBD6;
+  --graph-dot:     #E2E8F0;
+
+  /* Live-node pulse radii (S7 P4 #8). A glow is a CONTRAST effect, so equal
+     radii are not equal intensity on the two grounds — the same saturated node
+     spreads much further against a near-white page than against #0F141A, which
+     is what made the light map read as harsh. Light gets the smaller set; the
+     dark block below restores the original 1.5 / 3.5 / 5. Read by graph.css. */
+  --glow-min:   1px;
+  --glow-max:   2px;
+  --glow-hover: 3px;
+}
+
+/* ── Dark theme ──────────────────────────────────────────────────────
+   Every colour in this app is a token, so dark mode is a second block of
+   token values — no component rule below needs to know a theme exists.
+
+   `data-theme` is written on <html> BY THE SERVER from the argus_theme
+   cookie (see app.py / base.html), exactly like the sidebar's collapsed
+   state. That is deliberate: a localStorage-driven toggle cannot be read
+   by the server, so the first paint would be light and JS would correct it
+   after — the same class of flash documented at length in the sidebar rules
+   above. The cookie means the correct theme is in the very first byte.
+
+   One selector: [data-theme="dark"]. `[data-theme="light"]` does not match, so
+   the :root defaults stand. There is no prefers-color-scheme path — the theme
+   is an explicit choice as of S7 P4 #7, so the OS preference is consulted
+   exactly once, by base.html, to migrate an operator off the removed "System"
+   setting without changing what they see.
+
+   Contrast (vs --bg-surface #161C24): text-primary 14.5:1, text-secondary
+   7.2:1, text-muted 4.1:1 (large/non-essential text only). Primary is lifted
+   from #2563EB (3.3:1 here — too low for link text) to #5B93F5 (5.7:1),
+   which clears AA for body text. Note --primary-solid keeps the
+   original blue for filled buttons: those carry white text, so the original
+   was never the problem, and lightening them would wash the button out. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces / neutrals. Elevation reads as LIGHTER, same as the light
+     theme — cards sit above the page, never punched into it. */
+  --bg-app:     #0F141A;
+  --bg-surface: #161C24;
+  --bg-subtle:  #1D242E;
+  --bg-sidebar: #0B0F14;
+  --border:     #2A3441;
+  --border-subtle: #212934;
+
+  /* Text. Deliberately not pure white — #FFF on a dark ground glares and
+     makes small text shimmer, the mirror of why light mode uses #1E293B
+     rather than pure black. */
+  --text-primary:   #E6EDF3;
+  --text-secondary: #9BA9BC;
+  --text-muted:     #6E7D91;
+
+  /* Brand */
+  --primary:       #5B93F5;
+  --primary-hover: #7DABFF;
+  --primary-soft:  #17253D;
+
+  /* Semantic. Same hues, lifted and desaturated for a dark ground; the
+     light values were chosen against white and go murky here. */
+  --success: #3FBF6B; --success-soft: #12301E; --success-text: #6EE7A0;
+  --warning: #E0A020; --warning-soft: #33260A; --warning-text: #F5C462;
+  --danger:  #F0554F; --danger-soft:  #3A1614; --danger-text:  #FF8A85;
+  --high:    #F27436; --high-soft:    #3A1D0C; --high-text:    #FFA06B;
+  --info:    #38A8E0; --info-soft:    #0C2A3A; --info-text:    #6FCDF5;
+
+  /* Shadows need far more opacity to register against a dark ground. */
+  --sh-sm: 0 1px 2px rgba(0,0,0,.45);
+  --sh-md: 0 2px 10px rgba(0,0,0,.55);
+  --sh-lg: 0 8px 28px rgba(0,0,0,.65);
+
+  /* Theme-dependent one-offs (paired with the :root defaults above). */
+  --topo-glass:   rgba(22, 28, 36, 0.82);
+  --topo-scrim:   rgba(15, 20, 26, .88);
+  --scan-scrim:   rgba(0, 0, 0, .66);
+  --on-sidebar:   #E6EDF3;
+  --row-highlight-hover: #1B2A44;
+  --pill-hover-bg: #1E3050;
+
+  /* Graph (S4 P4). Both move AWAY from the light values in the same direction
+     the surface did — that is the whole point of them being tokens.
+     --graph-offline goes dark here so an unconfirmed device still recedes into
+     the page instead of standing out against it; #3D4A5C sits just above
+     --border, close enough to the ground to read as absent, far enough to
+     remain visible as a shape.
+     --graph-dot is pulled DOWN from --border (#2A3441 → #212A35), landing the
+     grid at 1.082:1 against --bg-surface versus the light grid's 1.105:1 —
+     marginally under parity on purpose, since a dark ground amplifies small
+     luminance increments beyond what the ratio expresses. */
+  --graph-offline: #3D4A5C;
+  --graph-dot:     #212A35;
+
+  /* The original pulse radii. A dark ground contains the glow instead of
+     letting it bloom, so this is the set the effect was tuned against; light
+     mode (:root) uses smaller ones. See the note there. */
+  --glow-min:   1.5px;
+  --glow-max:   3.5px;
+  --glow-hover: 5px;
+}
+
+/* The `@media (prefers-color-scheme: light)` block that lived here is gone
+   with the "System" theme (S7 P4 #7). It existed only to undo the dark block
+   for `[data-theme="system"]` on a light desktop; with both themes explicit,
+   the light palette is simply the :root default and needs no media query. */
+
+/* Solid primary buttons keep the original blue in BOTH themes — see note in
+   the dark block. Declared once, outside the theme blocks, so it cannot drift. */
+:root { --primary-solid: #2563EB; --primary-solid-hover: #1D4ED8; }
+
+/* Print always uses the light palette, whatever is on screen. A dark report
+   would print as a solid ink block with near-invisible light text — and the
+   report page is the one users actually print. Redefining the tokens covers
+   every component at once, since they all resolve through them. */
+@media print {
+  :root, :root[data-theme="dark"] {
+    color-scheme: light;
+    --bg-app:     #FFFFFF;
+    --bg-surface: #FFFFFF;
+    --bg-subtle:  #F8FAFC;
+    --border:     #E2E8F0;
+    --border-subtle: #F1F5F9;
+    --text-primary:   #1E293B;
+    --text-secondary: #64748B;
+    --text-muted:     #94A3B8;
+    --primary:        #2563EB;
+    --primary-soft:   #EFF6FF;
+    --success: #16A34A; --success-soft: #DCFCE7; --success-text: #166534;
+    --warning: #F59E0B; --warning-soft: #FEF3C7; --warning-text: #92400E;
+    --danger:  #DC2626; --danger-soft:  #FEE2E2; --danger-text:  #991B1B;
+    --high:    #EA580C; --high-soft:    #FFEDD5; --high-text:    #9A3412;
+    --info:    #0284C7; --info-soft:    #E0F2FE; --info-text:    #075985;
+    --sh-sm: none; --sh-md: none; --sh-lg: none;
+    /* Paper is a light ground, so the graph tokens take their light values
+       here too — an offline node printed in #3D4A5C would be the darkest,
+       heaviest mark on the page, i.e. exactly backwards. */
+    --graph-offline: #C2CBD6;
+    --graph-dot:     #E2E8F0;
+    --glow-min:   1px;
+    --glow-max:   2px;
+    --glow-hover: 3px;
+  }
+}
+
+/* ── Self-hosted Fonts ──────────────────────────────────────────────── */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal; font-weight: 400; font-display: swap;
+  src: url('../vendor/fonts/inter-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal; font-weight: 500; font-display: swap;
+  src: url('../vendor/fonts/inter-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal; font-weight: 600; font-display: swap;
+  src: url('../vendor/fonts/inter-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal; font-weight: 400; font-display: swap;
+  src: url('../vendor/fonts/jb-mono-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal; font-weight: 500; font-display: swap;
+  src: url('../vendor/fonts/jb-mono-500.woff2') format('woff2');
+}
+
+/* ── Reset & Base ───────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  margin: 0;
+}
+
+a { color: var(--primary); text-decoration: none; }
+a:hover { color: var(--primary-hover); }
+
+code, .mono, .text-mono, .form-control-mono { font-family: 'JetBrains Mono', 'Courier New', monospace; }
+
+/* ── Sidebar ────────────────────────────────────────────────────────── */
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--sidebar-w);
+  background: var(--bg-sidebar);
+  display: flex;
+  flex-direction: column;
+  z-index: 200;
+  overflow: hidden;
+  /* NO width transition by default. The sidebar animates ONLY while the user is
+     actively toggling it (html.animate-sidebar, added on click by app.js). This
+     makes it structurally impossible for a load-time reflow — Chart.js sizing,
+     cy.resize(), a font swap — to animate the sidebar width. That reflow-driven
+     animation was the "sidebar expands/shrinks for a brief moment on navigation"
+     bug, and it happened in BOTH collapsed and expanded states because it was
+     never about the saved state — it was the transition firing on any reflow. */
+}
+html.animate-sidebar .sidebar {
+  transition: width 220ms cubic-bezier(.4,0,.2,1);
+}
+
+.sidebar.collapsed { width: var(--sidebar-coll); }
+
+/* Pre-paint collapse — the ONLY correct way to avoid a flash.
+   The <head> script adds `sidebar-precollapsed` to <html> before the <body> is
+   parsed. Instead of a descendant rule (`html.x .sidebar {width:…}`) that only
+   applies once the .sidebar element is parsed — leaving a frame where the
+   browser paints .sidebar at its default 248px, THEN snaps it to 64px (the
+   "expand/collapse flash" and the "half-open sidebar" you saw) — we redefine
+   the width VARIABLES on <html> itself. .sidebar/.main-wrapper already read
+   `var(--sidebar-w)`, so they render at 64px from the very first byte painted.
+   No element ever holds the wrong width for even one frame. */
+@media (min-width: 769px) {
+  html.sidebar-precollapsed {
+    --sidebar-w: var(--sidebar-coll);
+  }
+}
+
+/* No-transition-on-load guard. `preload` is set on <html> before first paint
+   (base.html) and removed by app.js after the first animation frame. While it
+   is present every transition/animation is killed, so the sidebar and main
+   content settle into their saved state instantly instead of animating from a
+   default — fixes the sidebar "popping up for a brief second" on navigation. */
+html.preload *,
+html.preload *::before,
+html.preload *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-4);
+  height: var(--topbar-h);
+  border-bottom: 1px solid rgba(255,255,255,.06);
+  flex-shrink: 0;
+}
+
+.sidebar-brand-icon {
+  width: 32px;
+  height: 32px;
+  background: var(--primary);
+  border-radius: var(--r-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.sidebar-brand-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--on-sidebar);
+  letter-spacing: -.01em;
+  white-space: nowrap;
+  transition: opacity 150ms;
+}
+
+.sidebar.collapsed .sidebar-brand-name { opacity: 0; pointer-events: none; }
+
+/* Nav */
+.sidebar-nav {
+  list-style: none;
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-4);
+  height: 40px;
+  color: #9CA3AF;
+  border-left: 3px solid transparent;
+  transition: background 120ms, color 120ms, border-color 120ms;
+  white-space: nowrap;
+  position: relative;
+  text-decoration: none;
+}
+
+.nav-item:hover {
+  background: rgba(255,255,255,.05);
+  color: var(--on-sidebar);
+}
+
+.nav-item.active {
+  border-left-color: var(--primary);
+  background: rgba(37,99,235,.15);
+  color: #FFFFFF;
+  font-weight: 500;
+}
+
+/* The 20px is a fixed COLUMN so every label starts on the same x, not the icon's
+   own size — icons are 1em square (see vendor/lucide/lucide.css). Under the old
+   icon font `width` was harmless: the glyph was centred text inside the column.
+   A masked icon is sized BY its box, so setting width alone stretched it to
+   20×16. Centring the 1em box inside the column keeps both properties. */
+.nav-item i {
+  font-size: 16px;
+  width: 20px;
+  flex-shrink: 0;
+  background-position: center;
+  -webkit-mask-position: center;
+          mask-position: center;
+  -webkit-mask-size: 1em 1em;
+          mask-size: 1em 1em;
+}
+
+.nav-item span { transition: opacity 150ms; }
+.sidebar.collapsed .nav-item span { opacity: 0; }
+
+.nav-badge {
+  margin-left: auto;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: rgba(255,255,255,.1);
+  color: #9CA3AF;
+}
+
+.sidebar.collapsed .nav-badge { display: none; }
+
+.nav-separator {
+  height: 1px;
+  margin: var(--sp-3) var(--sp-4);
+  background: rgba(255,255,255,.06);
+}
+
+/* Sidebar group headings (S8 P6). Same small-caps treatment as
+   `.picker-heading` in the project switcher, so the app has one "section
+   label" look rather than two. The FIRST heading sits flush under the nav's
+   own top margin rather than adding a second gap above it. */
+.nav-heading {
+  padding: var(--sp-3) var(--sp-4) var(--sp-1);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: #6B7280;
+  white-space: nowrap;
+  transition: opacity 150ms;
+}
+.nav-heading:first-child { padding-top: var(--sp-1); }
+
+/* Collapsed rail has no room for a label — hide rather than truncate, same
+   rule as `.nav-item span` and `.sidebar-version` just below. */
+.sidebar.collapsed .nav-heading { opacity: 0; height: 0; padding: 0; overflow: hidden; }
+
+/* Sidebar hamburger toggle (sits below brand, desktop only) */
+.sidebar-hamburger {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: 40px;
+  background: none;
+  border: none;
+  border-bottom: 1px solid rgba(255,255,255,.06);
+  color: #6B7280;
+  cursor: pointer;
+  font-size: 20px;
+  padding: 0 var(--sp-4);
+  flex-shrink: 0;
+  transition: color 120ms, background 120ms;
+}
+
+.sidebar-hamburger:hover {
+  color: var(--on-sidebar);
+  background: rgba(255,255,255,.05);
+}
+
+/* When collapsed, center the icon since there's no text to align with */
+.sidebar.collapsed .sidebar-hamburger {
+  justify-content: center;
+  padding: 0;
+}
+
+/* Sidebar footer */
+.sidebar-footer {
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid rgba(255,255,255,.06);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.sidebar-version {
+  font-size: 11px;
+  color: #4B5563;
+  white-space: nowrap;
+  transition: opacity 150ms;
+}
+
+.sidebar.collapsed .sidebar-version { opacity: 0; }
+
+/* ── Main wrapper ───────────────────────────────────────────────────── */
+.main-wrapper {
+  margin-left: var(--sidebar-w);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  /* Same rule as .sidebar above: margin animates only during an active toggle,
+     never on a load-time reflow. */
+}
+html.animate-sidebar .main-wrapper {
+  transition: margin-left 220ms cubic-bezier(.4,0,.2,1);
+}
+
+.main-wrapper.sidebar-collapsed { margin-left: var(--sidebar-coll); }
+
+/* ── Topbar ─────────────────────────────────────────────────────────── */
+/* One boundary treatment on the edge, not two (S7 P4 #12). This carried both a
+   border-bottom AND a box-shadow: the shadow's own dark line sits immediately
+   under the border, and the pair read as a doubled seam across the top of every
+   page. The border is the one that survives — it holds at any scroll position,
+   whereas the shadow only made sense while content was tucked under it. */
+.topbar {
+  position: sticky;
+  top: 0;
+  height: var(--topbar-h);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-6);
+  z-index: 100;
+}
+
+.topbar-toggle {
+  background: none;
+  border: none;
+  font-size: 20px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: var(--sp-1);
+  border-radius: var(--r-sm);
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  transition: color 120ms;
+}
+
+.topbar-toggle:hover { color: var(--text-primary); }
+
+.topbar-brand-mobile {
+  display: none;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: 15px;
+}
+
+.topbar-spacer { flex: 1; }
+
+.topbar-action { flex-shrink: 0; }
+
+/* ── Topbar: breadcrumbs, search, privilege badge (S7 P5 #15) ────────
+   The bar carried three right-aligned controls and two thirds dead space,
+   and nothing on it said where you were. */
+.topbar-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  min-width: 0;          /* lets the trail ellipsize instead of pushing */
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.topbar-crumbs a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  flex: none;
+}
+.topbar-crumbs a:hover { color: var(--primary); text-decoration: underline; }
+
+.crumb-sep { color: var(--text-muted); flex: none; }
+
+.crumb-current {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The project segment of the trail (S8 P6). Weighted like a link even though
+   it isn't one — plain `crumb-sep` grey would read as decoration rather than
+   as the name of the engagement everything after it belongs to. Not
+   `crumb-current`'s bold: only the last segment is "you are here". */
+.crumb-project {
+  color: var(--text-secondary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 160px;
+  flex: none;
+}
+
+/* A real GET form to /scans — works with JS off, and the browser can
+   autocomplete it. `flex: 0 1 300px` so it gives up width before the
+   breadcrumb does: the trail says where you are, which matters more on a
+   narrow window than the width of an empty search box. */
+.topbar-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 1 300px;
+  min-width: 0;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  transition: border-color 120ms, background 120ms;
+}
+.topbar-search:focus-within {
+  border-color: var(--primary);
+  background: var(--bg-surface);
+}
+
+.topbar-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.topbar-search input::placeholder { color: var(--text-muted); }
+/* Chrome draws its own clear affordance on type=search; ours is Escape. */
+.topbar-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+
+.topbar-search kbd {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  flex: none;
+}
+
+/* ── Command palette trigger + dialog (S8 P6) ─────────────────────────
+   The button reuses `.topbar-search kbd`'s look for its own hint rather than
+   a new kbd style — one "keyboard hint" chip in this bar, not two. */
+.topbar-cmdk-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 120ms, background 120ms, color 120ms;
+}
+.topbar-cmdk-btn:hover,
+.topbar-cmdk-btn:focus-visible {
+  border-color: var(--primary);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.topbar-cmdk-btn kbd {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+}
+
+/* Overlay sits above the picker menu (z-index 300) and the toast stack
+   (9999) — it is a modal, so nothing else on the page should be reachable
+   while it is open. */
+.cmdk-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  background: rgba(15, 18, 25, .45);
+}
+
+.cmdk {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(420px, 60vh);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-lg);
+  overflow: hidden;
+}
+
+.cmdk-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.cmdk-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  color: var(--text-primary);
+}
+.cmdk-input::placeholder { color: var(--text-muted); }
+
+.cmdk-esc {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  flex: none;
+}
+
+.cmdk-results {
+  overflow-y: auto;
+  padding: var(--sp-2);
+}
+
+.cmdk-group-heading {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.cmdk-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text-primary);
+  font-size: 14px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cmdk-item i {
+  font-size: 15px;
+  width: 18px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+/* Keyboard/mouse share one "current row" treatment — arrow keys and hover
+   both just move this class, so there is only ever one thing that means
+   "this is what Enter activates". */
+.cmdk-item.is-active {
+  background: var(--bg-subtle);
+}
+.cmdk-item.is-active i { color: var(--primary); }
+
+.cmdk-item-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted);
+  flex: none;
+}
+
+/* Reuses the switcher's own dot markup/colour convention (S8 P2) so a
+   project reads identically whether it is found here or in the picker. */
+.cmdk-item .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--primary);
+}
+
+.cmdk-empty {
+  padding: var(--sp-6) var(--sp-4);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  .topbar-cmdk-btn kbd { display: none; }
+}
+
+/* ── Project switcher (S8 P2) ────────────────────────────────────────
+   Sits left of the breadcrumbs because it is the scope everything to its
+   right is read under — the trail, the figures and the table all describe
+   whatever this control names.
+
+   Built on <details>/<summary>, so it opens, closes and takes keyboard focus
+   with no script at all; app.js only adds click-outside and Escape. That is
+   why the rules below style `summary` rather than a button. */
+.project-picker {
+  position: relative;
+  flex: none;
+}
+
+/* The disclosure triangle Safari and Firefox draw by default would sit next
+   to our own caret, so both vendor forms are removed. */
+.project-picker > summary { list-style: none; }
+.project-picker > summary::-webkit-details-marker { display: none; }
+.project-picker > summary::marker { content: ''; }
+
+.picker-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 230px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 120ms, background 120ms;
+}
+.picker-btn:hover {
+  border-color: var(--primary);
+  background: var(--bg-surface);
+}
+.project-picker[open] > .picker-btn {
+  border-color: var(--primary);
+  background: var(--bg-surface);
+}
+.picker-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* Defaults to the accent, so a project created without a colour still reads
+   as a project rather than as a gap. */
+.picker-dot,
+.picker-menu .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--primary);
+}
+
+/* "All projects" is an absence of scope, not a project, so it gets a hollow
+   ring rather than a colour it would have to invent. */
+.picker-dot-all {
+  background: transparent !important;
+  border: 1.5px dashed var(--text-muted);
+}
+
+.picker-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.picker-caret {
+  color: var(--text-muted);
+  font-size: 13px;
+  flex: none;
+  transition: transform 140ms;
+}
+.project-picker[open] .picker-caret { transform: rotate(180deg); }
+
+.picker-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 300;
+  min-width: 276px;
+  padding: var(--sp-2);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-lg);
+}
+
+.picker-heading {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Every entry is a submit button inside its own POST form (a GET link that
+   changes state would be followed by any prefetch), so these reset the button
+   chrome back to a menu row. */
+.picker-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: 7px var(--sp-3);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.picker-item:hover { background: var(--bg-subtle); }
+.picker-item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.picker-item.is-current {
+  background: var(--primary-soft);
+  font-weight: 600;
+}
+
+.picker-item .label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.picker-item .client {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.picker-item .check {
+  color: var(--primary);
+  font-size: 14px;
+  flex: none;
+}
+
+.picker-sep {
+  height: 1px;
+  background: var(--border);
+  margin: var(--sp-2) 0;
+}
+
+.picker-all {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 7px var(--sp-3);
+  border-radius: var(--r-sm);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 550;
+  text-decoration: none;
+}
+.picker-all:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+/* Privilege badge. Semantic colour, not the accent: this is a state readout,
+   and green/amber is what the rest of the app already uses for "fine" vs
+   "degraded". Not a button — a running process cannot elevate itself. */
+.topbar-priv {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 4px 9px;
+  border-radius: var(--r-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: default;
+}
+.topbar-priv:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.topbar-priv.is-privileged { background: var(--success-soft); color: var(--success-text); }
+.topbar-priv.is-limited    { background: var(--warning-soft); color: var(--warning-text); }
+
+.topbar-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+  flex: none;
+}
+
+/* ── Theme toggle ───────────────────────────────────────────────────── */
+/* One button cycling Light → Dark → System. Only the icon for the CURRENT
+   mode is shown; app.js swaps which child is visible via a class on <html>,
+   so no JS runs before first paint (the server already stamped data-theme). */
+.topbar-theme {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  transition: color 120ms, background 120ms, border-color 120ms;
+}
+
+.topbar-theme:hover {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+  border-color: var(--border);
+}
+
+/* Exactly one icon visible, selected by the theme on <html>. Defaults to the
+   light icon so the control is never blank if the attribute is missing. */
+.topbar-theme .theme-icon { display: none; }
+:root[data-theme="light"] .topbar-theme .theme-icon-light,
+:root[data-theme="dark"]  .topbar-theme .theme-icon-dark { display: block; }
+:root:not([data-theme]) .topbar-theme .theme-icon-light { display: block; }
+
+/* ── Running-job pill ───────────────────────────────────────────────── */
+/* Shown on every page while a scan or discovery is running in the background;
+   clicking it returns to that job's live view. app.js owns visibility. */
+.topbar-task-pill {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+  padding: 5px var(--sp-3);
+  border-radius: var(--r-pill);
+  background: var(--primary-soft);
+  border: 1px solid rgba(37, 99, 235, .22);
+  color: var(--primary-hover);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 120ms, border-color 120ms;
+}
+
+.topbar-task-pill:hover {
+  background: var(--pill-hover-bg);
+  border-color: rgba(37, 99, 235, .4);
+  color: var(--primary-hover);
+}
+
+.task-pill-spinner {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border: 2px solid rgba(37, 99, 235, .28);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin-slow 700ms linear infinite;
+}
+
+.task-pill-pct {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: .85;
+}
+
+/* On narrow screens the label is dropped and the pill shrinks to
+   spinner + percentage, so it never crowds out the New Scan button. */
+@media (max-width: 640px) {
+  .task-pill-text { display: none; }
+}
+
+/* Respect reduced-motion: the pill still appears, it just stops spinning. */
+@media (prefers-reduced-motion: reduce) {
+  .task-pill-spinner { animation: none; }
+}
+
+/* ── Page content ─────────────────────────────────────────────────────
+   The measure is capped so text lines never run absurdly long on a wide
+   monitor — but the cap has to be CENTRED, and it was not. Left-aligned, a
+   1920px window put ~460px of dead gutter on the right and pinned every page
+   against the sidebar: content looked crammed into the left two thirds while
+   the space it needed sat unused beside it. Worse, collapsing the sidebar
+   handed its 184px straight to that gutter rather than to the content, which
+   is why the page appeared not to expand at all — the one bug the sidebar was
+   blamed for was never the sidebar's.
+
+   `margin-inline: auto` centres the cap; the wider cap below lets a large
+   monitor actually use its width instead of stopping dead at 1400px. */
+.page-content {
+  padding: var(--sp-6) var(--sp-7);
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-max);
+  margin-inline: auto;
+}
+
+/* ── Page header ────────────────────────────────────────────────────── */
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-6);
+}
+
+.page-title {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -.025em;
+  line-height: 1.2;
+  margin: 0 0 4px;
+}
+
+.page-subtitle {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* ── Surface (card container) ───────────────────────────────────────── */
+.surface {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-sm);
+  overflow: hidden;
+}
+
+/* ── Stat cards ─────────────────────────────────────────────────────── */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-5);
+}
+
+.stat-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-sm);
+  transition: box-shadow 150ms, transform 150ms;
+}
+
+.stat-card:hover { box-shadow: var(--sh-md); transform: translateY(-1px); }
+
+.stat-card-body {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-5);
+}
+
+.stat-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.stat-icon-primary { background: var(--primary-soft); color: var(--primary); }
+.stat-icon-success { background: var(--success-soft); color: var(--success); }
+.stat-icon-danger  { background: var(--danger-soft);  color: var(--danger);  }
+.stat-icon-info    { background: var(--info-soft);    color: var(--info);    }
+.stat-icon-warning { background: var(--warning-soft); color: var(--warning); }
+
+.stat-card-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stat-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.stat-value {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.2;
+  letter-spacing: -.02em;
+}
+
+.stat-value-sm { font-size: 18px; }
+
+.stat-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Dashboard: console overview (S8 P7) ────────────────────────────
+   Replaced `.posture-*` / `.metric-*` / `.dash-cols`, which built the S7 P5
+   layout: a split hero card over a scans-ranked list. That page led with a
+   COUNT ("23 findings needing review") and ranked scans; this one leads with
+   the worst finding by name and ranks the findings themselves. The old classes
+   had no other consumer — `.stat-*`, which report.html does use, is untouched
+   and lives further up. */
+
+/* Alert bar. One line, one job: name the single worst thing present. The left
+   border is the severity cue; the bar is only rendered when something is
+   actually open, so there is no "all clear" variant to style. */
+.alert-lead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-5);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--danger);
+  border-radius: var(--r-md);
+  font-size: 13px;
+}
+
+.alert-lead-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+/* The banner-inference caveat, inline rather than as a second line: it
+   qualifies the sentence it sits in, and a separate paragraph reads as a
+   general disclaimer nobody attaches to the specific claim above it. */
+.alert-lead-caveat {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.alert-lead-link {
+  flex: none;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+/* Status strip. Flat cells in one bordered row — no per-cell shadow, no
+   rounded sub-cards. The console reads as one surface split by rules, which is
+   what keeps four numbers from looking like four competing widgets. */
+.strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-sm);
+  overflow: hidden;
+  margin-bottom: var(--sp-5);
+}
+
+.st {
+  padding: var(--sp-4) var(--sp-5);
+  border-right: 1px solid var(--border-subtle);
+}
+.st:last-child { border-right: 0; }
+
+.st-l {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.st-v {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-size: 22px;
+  font-weight: 640;
+  letter-spacing: -.02em;
+  line-height: 1.15;
+  /* Lining figures so the four cells' digits sit on one rhythm. */
+  font-variant-numeric: tabular-nums;
+}
+
+/* Delta. Direction is the meaning, so it is encoded in BOTH the arrow glyph
+   and the colour — colour alone would carry nothing for an operator who cannot
+   separate the two hues, and this is a number that changes decisions. */
+.st-d {
+  font-size: 11.5px;
+  font-weight: 620;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+/* More findings than last week is bad news; fewer is good. This is the one
+   place in the app where "up" is red, and it is correct here precisely
+   because the figure counts problems. */
+.st-d.up { color: var(--danger); }
+.st-d.dn { color: var(--success); }
+.st-d.fl { color: var(--text-muted); }
+
+.st-m {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Dashboard: findings + activity ─────────────────────────────────── */
+.dash-two {
+  display: grid;
+  /* minmax(0,…) on both tracks: without it a long finding name sets the
+     track's min-content width and the grid overflows its container instead of
+     ellipsising inside the cell. */
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: var(--sp-5);
+  align-items: start;
+  margin-bottom: var(--sp-5);
+}
+
+/* The open-count beside the panel title. Regular weight against the title's
+   600 so it reads as an annotation, not a second heading. */
+.card-count {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.card-body { padding: var(--sp-4) var(--sp-5); }
+
+/* Findings table on the dashboard. Denser than /findings proper — this is a
+   preview of the top rows, not the working surface.
+
+   `table-layout: fixed` so the columns divide the panel rather than growing to
+   fit their content: the finding name and the timestamp are both long enough
+   to push the table past its container, and an auto layout resolves that by
+   overflowing (clipping the last column) instead of truncating. */
+.dash-findings {
+  table-layout: fixed;
+  width: 100%;
+}
+.dash-findings td { padding-top: var(--sp-3); padding-bottom: var(--sp-3); }
+
+/* Column widths. Every column except the finding name is fixed, so the name —
+   the only genuinely variable-length value — absorbs all the slack instead of
+   competing with an IPv4 address for it. The age column is narrow because
+   `| age` emits "5d", not a timestamp. */
+.dash-findings th:nth-child(1), .dash-findings td:nth-child(1) { width: 88px; }
+.dash-findings th:nth-child(2), .dash-findings td:nth-child(2) { width: 128px; }
+.dash-findings th:nth-child(4), .dash-findings td:nth-child(4) { width: 124px; }
+.dash-findings th:nth-child(5), .dash-findings td:nth-child(5) { width: 56px; }
+
+.dash-host-link {
+  font-size: 12.5px;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The finding name is the widest free-text column and the one most likely to
+   run long; it truncates on one line with the full text in `title`. */
+.dash-find-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dash-age {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The service chip has to shrink with its column rather than force it wider. */
+.dash-findings .svc-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-empty-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: var(--sp-2);
+}
+
+/* ── Activity chart (inline SVG) ─────────────────────────────────────
+   Chart.js was deleted in S7 P5 and does not come back. The geometry is
+   computed in the route and emitted as percentages, so this file styles marks
+   and never positions them. */
+.chart-box { overflow-x: auto; }
+
+.chart {
+  display: block;
+  width: 100%;
+  height: 118px;
+  /* `preserveAspectRatio="none"` stretches the viewBox to this box, so a mark
+     drawn 1 unit wide is not 1px wide on screen — which is why the bars are
+     sized in viewBox units by the route and only their FILL is set here. */
+}
+
+.chart-grid line { stroke: var(--border-subtle); stroke-width: 1; }
+.chart-axis { stroke: var(--border); stroke-width: 1; }
+
+/* Bars are the quieter series: they are context for the line, and a saturated
+   bar behind a saturated line makes both harder to read. */
+.chart-bars rect { fill: var(--text-muted); opacity: .45; }
+
+.chart-line {
+  stroke: var(--danger);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+  margin-top: var(--sp-3);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+
+.legend-key { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.legend-key-scans { background: var(--text-muted); opacity: .55; }
+.legend-key-finds { background: var(--danger); }
+
+.legend-range { margin-left: auto; color: var(--text-muted); font-size: 11px; }
+
+.chart-empty {
+  padding: var(--sp-5) 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+.chart-empty p { margin: 0; }
+.chart-empty-sub { font-size: 11.5px; margin-top: var(--sp-2) !important; }
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.card-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.card-sub { font-size: 12px; color: var(--text-muted); margin: 1px 0 0; }
+
+/* Needs-attention rows. Anchors, not divs: each one navigates to its scan, so
+   it must be reachable and activatable from the keyboard for free. */
+.attn-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--border-subtle);
+  text-decoration: none;
+  color: inherit;
+  transition: background 120ms;
+}
+.attn-row:last-child { border-bottom: 0; }
+.attn-row:hover { background: var(--bg-subtle); }
+
+.attn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--text-muted);
+}
+/* Risk classes come from `risk_bucket`, so these names track that function's
+   output (success / warning / high / danger) and cannot drift from the badge
+   colours used on the scans table. */
+.attn-dot-success { background: var(--success); }
+.attn-dot-warning { background: var(--warning); }
+.attn-dot-high    { background: var(--high); }
+.attn-dot-danger  { background: var(--danger); }
+
+.attn-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+
+.attn-target {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attn-detail { font-size: 12.5px; color: var(--text-secondary); }
+
+.attn-time { font-size: 12.5px; color: var(--text-muted); white-space: nowrap; }
+
+/* Exposure list — the old services bar chart, without a canvas. */
+.svc-list { padding: var(--sp-3) 0; }
+
+/* The name column was a fixed 78px, which is narrower than the service names
+   this app actually reports: `microsoft-ds` and `netbios-ssn` both wrapped
+   onto a second line, and a wrapped row is taller than its neighbours, so the
+   whole list lost its rhythm. It is now a floor rather than a fixed width —
+   the column takes what it needs up to a limit, and anything past that
+   ellipsises on ONE line, which keeps every row the same height. */
+.svc-row {
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 11px var(--sp-5);
+}
+
+.svc-name {
+  font-size: 13px;
+  font-weight: 550;
+  max-width: 160px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.svc-bar {
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.svc-fill { display: block; height: 100%; border-radius: var(--r-pill); }
+/* Set by `service_risk`. `neutral` is the default for an unrecognised service:
+   grey states "not classified", where green would claim "safe". */
+.svc-fill-neutral { background: var(--text-muted); }
+.svc-fill-info    { background: var(--primary); }
+.svc-fill-high    { background: var(--high); }
+.svc-fill-danger  { background: var(--danger); }
+
+.svc-count {
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.svc-note {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  margin: 0;
+  padding: 0 var(--sp-5) var(--sp-4);
+}
+
+/* First-run onboarding, shown instead of a grid of zeroes. */
+.dash-onboard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--sp-3);
+  padding: var(--sp-6) var(--sp-5);
+}
+
+.dash-onboard-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--r-lg);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 24px;
+}
+
+.dash-onboard-title { font-size: 17px; font-weight: 650; margin: 0; }
+
+.dash-onboard-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+  max-width: 52ch;
+}
+
+.dash-onboard-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; }
+
+/* ── Data table ─────────────────────────────────────────────────────── */
+.table-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.table-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.data-table th {
+  padding: var(--sp-3) var(--sp-4);
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: var(--sp-3) var(--sp-4);
+  font-size: 13px;
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+
+.data-table tbody tr:last-child td { border-bottom: none; }
+.data-table tbody tr:hover { background: var(--bg-subtle); }
+.data-table tbody tr.row-highlight { background: var(--primary-soft); }
+.data-table tbody tr.row-highlight:hover { background: var(--row-highlight-hover); }
+
+.table-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-7) var(--sp-5);
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.table-empty i { font-size: 36px; }
+
+.table-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-3) var(--sp-5);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ── Badges ─────────────────────────────────────────────────────────── */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: .02em;
+}
+
+.badge-success { background: var(--success-soft); color: var(--success-text); }
+.badge-danger  { background: var(--danger-soft);  color: var(--danger-text);  }
+.badge-warning { background: var(--warning-soft); color: var(--warning-text); }
+.badge-high    { background: var(--high-soft);    color: var(--high-text);    }
+.badge-info    { background: var(--info-soft);    color: var(--info-text);    }
+.badge-neutral { background: var(--bg-subtle); color: var(--text-secondary); }
+
+/* ── Icon buttons ───────────────────────────────────────────────────── */
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+  font-size: 14px;
+  padding: 0;
+  text-decoration: none;
+}
+
+.btn-icon:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.btn-icon-danger:hover { background: var(--danger-soft); color: var(--danger); }
+
+/* `.btn-ghost` is defined once, in the "Buttons" block further down. It used to
+   be declared here as well, with a different font-size (13 vs 14) and no
+   padding/radius/weight — the later block won every time, so this copy only
+   ever misled anyone reading the cascade. Removed in S7 P4 #14. */
+
+.action-group {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+}
+
+/* ── Empty state ────────────────────────────────────────────────────── */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  padding: var(--sp-8) var(--sp-5);
+  text-align: center;
+  min-height: 400px;
+}
+
+.empty-state-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--r-lg);
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  margin-bottom: var(--sp-2);
+}
+
+.empty-state-icon-warning { background: var(--warning-soft); color: var(--warning); }
+.empty-state-icon-danger  { background: var(--danger-soft);  color: var(--danger);  }
+
+.empty-state-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.empty-state-body {
+  font-size: 14px;
+  color: var(--text-secondary);
+  max-width: 400px;
+  margin: 0;
+}
+
+/* ── Scan form ──────────────────────────────────────────────────────── */
+.scan-layout {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: var(--sp-5);
+  align-items: start;
+}
+
+.scan-form-header {
+  padding: var(--sp-5) var(--sp-5) var(--sp-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.scan-form-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+  display: flex;
+  align-items: center;
+}
+
+.form-section {
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.form-section:last-child { border-bottom: none; }
+
+.form-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  display: block;
+  margin-bottom: var(--sp-2);
+}
+
+.form-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: var(--sp-1);
+}
+
+.form-hint code {
+  background: var(--bg-subtle);
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.preset-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 120ms;
+}
+
+.preset-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.preset-chip.is-active {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+
+.preset-chip-danger.is-active {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+.cmd-explain-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.cmd-explain-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
+.cmd-explain-item i { margin-top: 1px; }
+
+.preset-chip-danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.preset-chip-danger:hover {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+
+.advanced-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: var(--r-md);
+  padding: var(--sp-2) var(--sp-3);
+  cursor: pointer;
+  transition: all 120ms;
+}
+
+.advanced-toggle:hover { color: var(--text-primary); border-color: var(--primary); }
+
+.toggle-chevron { transition: transform 220ms; }
+
+/* Vuln detection toggle row (sits above advanced options) */
+.vuln-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+
+.advanced-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-4);
+}
+
+/* Advanced scan mode cards */
+.adv-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.adv-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-3);
+}
+
+.adv-mode-card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+  /* The card is a <label> for its switch (S7 P2 #11), so the whole card is the
+     hit target — a 13px switch is not one. `default` stays on the disabled
+     variant below, where there is nothing to click. */
+  cursor: pointer;
+  margin-bottom: 0;
+}
+
+.adv-mode-card:hover { border-color: var(--primary); }
+
+/* On, and saying so at card level — the switch alone is easy to miss in a grid
+   of three, and these modes change what the scan *is*, not just its speed. */
+.adv-mode-card:has(.form-check-input:checked) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.adv-mode-switch {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding-left: 2.2em;   /* Bootstrap's switch needs room for its track */
+}
+
+.adv-mode-disabled {
+  opacity: .55;
+  user-select: none;
+  cursor: not-allowed;
+}
+
+.adv-mode-disabled:hover { border-color: var(--border); }
+
+.adv-mode-icon {
+  font-size: 18px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.adv-mode-body { min-width: 0; }
+
+.adv-mode-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adv-mode-desc {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 1px;
+}
+
+.adv-mode-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--warning-soft);
+  color: var(--warning-text);
+  margin-top: var(--sp-1);
+}
+
+@media (max-width: 640px) {
+  .adv-mode-grid { grid-template-columns: 1fr; }
+}
+
+.scan-form-actions {
+  padding: var(--sp-5);
+}
+
+/* Scan loading overlay */
+.scan-loading {
+  position: fixed;
+  inset: 0;
+  background: var(--scan-scrim);
+  backdrop-filter: blur(4px);
+  z-index: 9998;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.scan-loading-inner {
+  background: var(--bg-surface);
+  border-radius: var(--r-lg);
+  padding: var(--sp-7) var(--sp-6);
+  text-align: center;
+  box-shadow: var(--sh-lg);
+  min-width: 260px;
+}
+
+/* Info panel */
+.scan-info { display: flex; flex-direction: column; gap: var(--sp-4); }
+
+.info-card { padding: var(--sp-5); }
+
+.info-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 var(--sp-3);
+  display: flex;
+  align-items: center;
+}
+
+.info-list {
+  margin: 0;
+  padding-left: var(--sp-5);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.cli-preview {
+  background: var(--bg-sidebar);
+  color: #86EFAC;
+  border-radius: var(--r-md);
+  padding: var(--sp-3) var(--sp-4);
+  font-size: 13px;
+  margin: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+/* History search */
+.history-search { margin-bottom: var(--sp-5); }
+
+/* ── Bootstrap overrides ─────────────────────────────────────────────── */
+/* Bootstrap paints its own white on form controls, so in dark mode these have
+   to be pulled onto our surface tokens explicitly or every input stays a white
+   slab. `data-bs-theme` on <html> handles most Bootstrap components; these are
+   the ones we had already overridden, so our rules win and must cover both. */
+.form-control, .form-select {
+  background-color: var(--bg-surface);
+  border-color: var(--border);
+  border-radius: var(--r-md);
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.form-control::placeholder { color: var(--text-muted); }
+
+.form-control:focus, .form-select:focus {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37,99,235,.12);
+}
+
+.input-group-text {
+  background: var(--bg-subtle);
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+
+/* Filled buttons keep the original blue in both themes — white text on them
+   means they never had the contrast problem link text did, and lightening the
+   fill would wash them out. */
+.btn-primary {
+  background: var(--primary-solid);
+  border-color: var(--primary-solid);
+}
+
+.btn-primary:hover, .btn-primary:focus {
+  background: var(--primary-solid-hover);
+  border-color: var(--primary-solid-hover);
+}
+
+.btn-primary:focus {
+  box-shadow: 0 0 0 3px rgba(37,99,235,.25);
+}
+
+.pagination .page-link {
+  color: var(--primary);
+  border-color: var(--border);
+  font-size: 13px;
+}
+
+.pagination .page-item.active .page-link {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+/* ── Report viewer ───────────────────────────────────────────────────── */
+.report-header { }
+
+.report-header-body {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-5);
+  padding: var(--sp-6);
+}
+
+.report-badge-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-2);
+}
+
+.report-risk-badge { font-size: 12px; padding: 3px 10px; }
+
+.report-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -.02em;
+  margin: 0 0 4px;
+}
+
+.report-subtitle {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Section nav */
+.report-nav {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  overflow-x: auto;
+}
+
+.report-nav-item {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--sp-3) var(--sp-5);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border-bottom: 2px solid transparent;
+  transition: color 120ms, border-color 120ms;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.report-nav-item:hover {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+/* Section */
+.report-section-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.report-section-icon { font-size: 18px; }
+
+.report-section-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.report-section-body { padding: var(--sp-5); }
+
+/* Services grid */
+.service-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.service-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  font-size: 13px;
+}
+
+.service-dot { font-size: 8px; color: var(--primary); }
+
+.service-count {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: var(--r-pill);
+  padding: 1px 7px;
+}
+
+/* Recommendations */
+.recs-list { display: flex; flex-direction: column; gap: var(--sp-3); }
+
+.rec-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  border-left: 4px solid transparent;
+}
+
+.rec-success { background: var(--success-soft); border-left-color: var(--success); }
+.rec-warning { background: var(--warning-soft); border-left-color: var(--warning); }
+.rec-danger  { background: var(--danger-soft);  border-left-color: var(--danger);  }
+.rec-info    { background: var(--info-soft);    border-left-color: var(--info);    }
+
+.rec-icon {
+  font-size: 20px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.rec-success .rec-icon { color: var(--success); }
+.rec-warning .rec-icon { color: var(--warning); }
+.rec-danger  .rec-icon { color: var(--danger); }
+.rec-info    .rec-icon { color: var(--info); }
+
+.rec-title {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text-primary);
+  margin: 0 0 2px;
+}
+
+.rec-body {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.report-footer {
+  padding: var(--sp-5) 0;
+  text-align: center;
+  border-top: 1px solid var(--border-subtle);
+  margin-top: var(--sp-4);
+}
+
+/* ── Tabulator overrides ─────────────────────────────────────────────── */
+/* Tabulator's own stylesheet hardcodes white on the table, rows and cells, so
+   in dark mode it stays a white slab unless these are pulled onto our surface
+   tokens. Everything here resolves through tokens, so one set of rules covers
+   both themes. */
+.tabulator {
+  border: none !important;
+  font-size: 13px;
+  font-family: inherit;
+  background: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+}
+
+.tabulator .tabulator-tableholder { background: var(--bg-surface) !important; }
+.tabulator-row { background: var(--bg-surface) !important; }
+.tabulator-row.tabulator-row-even { background: var(--bg-surface) !important; }
+
+/* The "no matching records" placeholder and the loading overlay. */
+.tabulator .tabulator-placeholder { background: var(--bg-surface) !important; }
+.tabulator .tabulator-placeholder-contents { color: var(--text-muted) !important; }
+
+/* Header filter inputs and the column-resize guide sit inside the header. */
+.tabulator .tabulator-header-filter input,
+.tabulator .tabulator-header-filter select {
+  background: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border) !important;
+}
+
+.tabulator .tabulator-header {
+  background: var(--bg-subtle) !important;
+  border-bottom: 1px solid var(--border) !important;
+  border-top: none !important;
+}
+
+.tabulator .tabulator-col {
+  background: transparent !important;
+  border-right: none !important;
+}
+
+.tabulator .tabulator-col-title {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: var(--text-secondary) !important;
+  text-transform: uppercase !important;
+  letter-spacing: .05em !important;
+}
+
+.tabulator .tabulator-col.tabulator-sortable:hover { background: var(--bg-subtle) !important; }
+.tabulator .tabulator-col.tabulator-col-sorter-element:hover { background: transparent !important; }
+
+.tabulator-row {
+  border-bottom: 1px solid var(--border-subtle) !important;
+  transition: background 100ms !important;
+}
+
+.tabulator-row:hover { background: var(--bg-subtle) !important; }
+.tabulator-row.row-highlight { background: var(--primary-soft) !important; }
+
+.tabulator-row .tabulator-cell {
+  border-right: none !important;
+  padding: 10px 16px !important;
+  color: var(--text-primary) !important;
+}
+
+/* Let the export menu (S7 P5 #6) escape its row.
+   Tabulator sets `overflow: hidden` on cells and rows to clip long values, so
+   an absolutely-positioned panel inside an actions cell would be cut off at
+   the row edge — the menu would open and be invisible. Scoped to the row that
+   actually has one open, so every other row keeps the clipping that stops a
+   long banner from spilling across columns.
+
+   The row is also lifted above its siblings: rows later in the DOM paint on
+   top, so without this the menu would slide underneath the next row down. */
+.tabulator-row:has(.export-menu.is-open) {
+  overflow: visible !important;
+  z-index: 30;
+}
+.tabulator-row:has(.export-menu.is-open) .tabulator-cell { overflow: visible !important; }
+/* The scrolling viewport clips too, and it is an ancestor of the row. */
+.tabulator:has(.export-menu.is-open) .tabulator-tableholder { overflow: visible !important; }
+.tabulator:has(.export-menu.is-open) { overflow: visible !important; }
+/* …and so does the card the table sits in. `.surface` is `overflow: hidden` so
+   its rounded corners clip their content; without this the menu is cut off at
+   the bottom edge of the card, which is where the LAST row's menu opens. */
+.surface:has(.export-menu.is-open) { overflow: visible; }
+
+.tabulator .tabulator-footer {
+  background: var(--bg-subtle) !important;
+  border-top: 1px solid var(--border-subtle) !important;
+  padding: 8px 16px !important;
+}
+
+.tabulator .tabulator-page {
+  border: 1px solid var(--border) !important;
+  border-radius: var(--r-sm) !important;
+  font-size: 12px !important;
+  padding: 3px 8px !important;
+  color: var(--text-secondary) !important;
+  background: var(--bg-surface) !important;
+}
+
+.tabulator .tabulator-page.active {
+  background: var(--primary) !important;
+  color: #fff !important;
+  border-color: var(--primary) !important;
+}
+
+.tabulator .tabulator-page-size { font-size: 12px !important; border-color: var(--border) !important; border-radius: var(--r-sm) !important; }
+
+/* ── Filter toolbar ──────────────────────────────────────────────────── */
+.filter-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.filter-search { max-width: 320px; flex: 1; }
+.filter-select { width: 180px; font-size: 13px; }
+
+/* Live "N matches · M filters active" readout next to the filter controls. */
+.filter-count {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* ── Scan detail metadata grid ───────────────────────────────────────── */
+.detail-meta-grid { padding: var(--sp-2) 0; }
+
+.detail-meta-row {
+  display: flex;
+  align-items: center;
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px;
+  gap: var(--sp-5);
+}
+
+.detail-meta-row:last-child { border-bottom: none; }
+
+.detail-meta-label {
+  width: 130px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+/* ── Live scan view ─────────────────────────────────────────────────── */
+@keyframes spin-slow {
+  to { transform: rotate(360deg); }
+}
+.spin-slow { animation: spin-slow 2s linear infinite; display: inline-block; }
+
+@keyframes row-hl {
+  0%   { background: rgba(37,99,235,.18); }
+  100% { background: transparent; }
+}
+.row-highlight-anim { animation: row-hl 1.8s ease-out forwards; }
+
+/* ── Responsive ───────────────────────────────────────────────────────
+   The measure cap grows in two steps rather than one so a 1440p or 4K monitor
+   spends its extra width on CONTENT — the density an operator bought the
+   screen for — instead of on symmetrical dead margin. It still stops: past
+   ~2100px a table row becomes a tracking exercise for the eye. */
+@media (min-width: 1600px) { :root { --content-max: 1840px; } }
+@media (min-width: 2100px) { :root { --content-max: 2100px; } }
+
+@media (max-width: 1100px) {
+  /* Dashboard (S8 P7). The findings table and the activity chart stack: the
+     table has five columns and loses legibility first, and a chart squeezed
+     beside it reads as a sparkline rather than a series. The `.strip` needs no
+     rule — it is auto-fit, so its cells reflow on their own. */
+  .dash-two { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 560px) {
+  /* One strip cell per row. Below this the label and its figure stop fitting
+     side by side, and a wrapped label reads as a separate metric. */
+  .strip { grid-template-columns: 1fr; }
+  .st { border-right: 0; border-bottom: 1px solid var(--border-subtle); }
+  .st:last-child { border-bottom: 0; }
+}
+
+@media (max-width: 900px) {
+  .scan-layout { grid-template-columns: 1fr; }
+  .scan-info { display: none; }
+}
+
+/* Desktop: topbar toggle hidden; sidebar hamburger visible */
+@media (min-width: 769px) {
+  .topbar-toggle { display: none; }
+}
+
+@media (max-width: 768px) {
+  :root { --sidebar-w: 0px; }
+
+  /* On mobile the sidebar slides off-screen, so sidebar-hamburger is hidden with it */
+  .sidebar-hamburger { display: none; }
+
+  .sidebar {
+    transform: translateX(-100%);
+    transition: transform 220ms cubic-bezier(.4,0,.2,1);
+  }
+
+  .sidebar.mobile-open {
+    width: 248px;
+    transform: translateX(0);
+    box-shadow: var(--sh-lg);
+  }
+
+  .main-wrapper { margin-left: 0 !important; }
+
+  .topbar-brand-mobile { display: flex; }
+
+  /* S7 P5 #15 — the topbar sheds its additions in order of what a small
+     screen can spare. The mobile brand takes the left slot, so breadcrumbs
+     would be a second "where am I" in the same bar; search has a home on the
+     Scans page itself; the privilege badge keeps only its icon, because the
+     capability it reports is not less true on a phone. */
+  .topbar-crumbs { display: none; }
+  .topbar-search { display: none; }
+  .topbar-priv .priv-label { display: none; }
+  .topbar-divider { display: none; }
+
+  .page-content { padding: var(--sp-4); max-width: none; }
+
+  .stat-grid { grid-template-columns: 1fr 1fr; }
+
+  .advanced-grid { grid-template-columns: 1fr; }
+}
+
+/* Between the two: keep the trail (it is the wayfinding) and drop the search
+   box, which is the widest thing in the bar and duplicates a control the
+   Scans page already has. */
+@media (max-width: 1080px) and (min-width: 769px) {
+  .topbar-search { display: none; }
+}
+
+@media (max-width: 480px) {
+  .stat-grid { grid-template-columns: 1fr; }
+}
+
+/* XS button */
+.btn-xs {
+  padding: 2px 8px;
+  font-size: 12px;
+  border-radius: var(--r-sm);
+  line-height: 1.4;
+}
+
+/* ── Network Discovery Page ─────────────────────────────────────────── */
+.topo-container {
+  display: flex;
+  height: calc(100vh - var(--topbar-h));
+  overflow: hidden;
+}
+
+.topo-sidebar {
+  width: 240px;
+  min-width: 36px;
+  flex-shrink: 0;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border);
+  padding: var(--sp-4);
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  transition: width 220ms cubic-bezier(.4,0,.2,1), padding 220ms;
+}
+
+.topo-sidebar.collapsed {
+  width: 36px;
+  min-width: 36px;
+  padding: var(--sp-2) 6px;
+  overflow: hidden;
+}
+
+.topo-sidebar.collapsed .sidebar-title,
+.topo-sidebar.collapsed .sidebar-collapsible {
+  display: none;
+}
+
+.topo-sidebar-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  padding-bottom: var(--sp-3);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.topo-sidebar.collapsed .topo-sidebar-header {
+  border-bottom: none;
+  padding-bottom: 0;
+  justify-content: center;
+}
+
+.topo-sidebar-toggle {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.topo-sidebar-toggle:hover {
+  background: var(--bg-subtle);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.sidebar-collapsible {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  flex: 1;
+  min-height: 0;
+}
+
+.topo-resize-handle {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  transition: background 150ms;
+  position: relative;
+  z-index: 5;
+}
+
+.topo-resize-handle:hover,
+.topo-resize-handle.is-dragging {
+  background: var(--primary);
+  opacity: 0.35;
+}
+
+.topo-canvas-wrap {
+  flex: 1;
+  position: relative;
+  background: var(--bg-app);
+  overflow: hidden;
+}
+
+.topo-cy {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+/* ── Graph toolbar (S7 P5 #9c) ───────────────────────────────────────
+   Fit / re-run / export / clear, floating on the canvas they act on. These
+   used to sit at the bottom of the collapsible sidebar, so collapsing the
+   panel to see more of the map took every control for the map with it.
+
+   Top-right, opposite the mode chips (#16) at top-left, so the two overlays
+   never collide. */
+.topo-graph-toolbar {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;               /* above the canvas, below the progress overlay */
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--topo-glass);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-md);
+}
+
+/* Groups the cluster by consequence: view controls | export | destructive.
+   The separator before Clear is doing real work — it keeps "wipe the map"
+   from sitting flush against "fit the map". */
+.topo-toolbar-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 2px 2px;
+  background: var(--border);
+}
+
+/* The toolbar's export menu has to escape the canvas, which clips. Scoped to
+   the moment a menu is actually open so the canvas keeps clipping the graph
+   itself — nodes dragged past the edge must still disappear. */
+.topo-canvas-wrap:has(.export-menu.is-open) { overflow: visible; }
+
+/* S7 P3 — the mount region for the React discovery screen (graph + device
+   table + detail panel). It replaces the old `#cy` element as the thing that
+   fills the canvas; `#cy` itself is now created inside the tree.
+   Both this and the root React renders into it have to carry the full size, or
+   the graph — which measures its container — collapses to zero height. */
+.topo-main-mount,
+.topo-main-root {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+/* The table view shares the canvas with the mode/scope chips and the graph
+   toolbar, both absolutely positioned at the top — without this top padding
+   the Tabulator header renders under them and gets covered.
+   S7 P5 #16: was 76px, sized for two stacked full-width ~32px banners. One
+   rail of chips is 10px offset + ~26px tall, so the reserved strip shrinks and
+   the table gains back ~40px of usable height. */
+.topo-table-wrap {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: auto;
+  padding: 48px 16px 16px;
+  box-sizing: border-box;
+}
+
+.topo-table-wrap .tabulator {
+  border-radius: var(--r-md) !important;
+  border: 1px solid var(--border) !important;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* Rows open the detail panel on click (see initTable's rowClick), so they
+   should read as clickable — a pointer cursor and a slightly taller row
+   than the shared Tabulator default give the badges/icons room to breathe
+   instead of crowding the row like the raw default did. */
+#topo-table .tabulator-row {
+  cursor: pointer;
+  min-height: 40px;
+}
+
+#topo-table .tabulator-row .tabulator-cell {
+  padding: 9px 14px !important;
+}
+
+#topo-table .tabulator-col-title {
+  font-size: 10.5px !important;
+}
+
+.topo-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  pointer-events: none;
+  gap: var(--sp-2);
+  text-align: center;
+  padding: var(--sp-6);
+}
+
+.topo-empty i    { font-size: 72px; opacity: 0.2; }
+.topo-empty p    { font-size: 16px; margin: 0; }
+.topo-empty small { font-size: 13px; }
+
+/* ── Discovery mode / scope chips (S7 P5 #16) ────────────────────────
+   Was `.topo-mode-banner`: two stacked full-width bars pinned to the top of
+   the canvas, ~64px of permanent chrome that pushed the map down and sat over
+   the nodes. The information is honesty-critical (which tier ran decides what
+   the sweep could see), so none of it was cut — the short label and the tier
+   COLOUR stay on the canvas, and the full sentence moved behind the `i`. */
+.topo-chip-rail {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 7;               /* above the canvas, below the progress overlay */
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  max-width: calc(100% - 220px);   /* never runs under the graph toolbar */
+}
+
+.topo-mode-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  box-shadow: var(--sh-sm);
+  backdrop-filter: blur(6px);
+}
+
+.topo-mode-chip .chip-label { white-space: nowrap; }
+
+/* The synthetic-data warning. A chip that must NOT be summarised away: every
+   other one describes a real scan, this one says the map is invented, so the
+   claim stays on the canvas at full strength instead of behind the `i`. */
+.topo-mode-chip.is-loud {
+  font-weight: 700;
+  letter-spacing: .01em;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--warning);
+}
+.topo-mode-chip.is-loud .chip-label { white-space: normal; }
+
+/* Soft/text token pairs rather than fixed pastels — the pastels were picked
+   against white and turn into glaring blocks on a dark canvas. Carried over
+   from the banner they replace, so the tier colours are unchanged. */
+.mode-chip-green  { background: var(--success-soft); color: var(--success-text);
+                    border-color: color-mix(in srgb, var(--success) 30%, transparent); }
+.mode-chip-blue   { background: var(--info-soft);    color: var(--info-text);
+                    border-color: color-mix(in srgb, var(--info) 30%, transparent); }
+.mode-chip-yellow { background: var(--warning-soft); color: var(--warning-text);
+                    border-color: color-mix(in srgb, var(--warning) 30%, transparent); }
+
+/* The `i` affordance. A real <button>: it opens a popover, so it has to be
+   reachable and activatable from the keyboard. */
+.chip-info {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  background: none;
+  color: inherit;
+  font: 600 9px/1 inherit;
+  cursor: pointer;
+  opacity: .7;
+}
+.chip-info:hover { opacity: 1; }
+.chip-info:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; opacity: 1; }
+
+.chip-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 20;
+  display: block;
+  width: 290px;
+  padding: var(--sp-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-lg);
+  /* The chip is a coloured pill; the popover is a normal surface, so it resets
+     both colour and weight rather than inheriting the chip's. */
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+}
+.chip-popover[hidden] { display: none; }
+.chip-popover strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+/* ── S2 G — scan modes ──────────────────────────────────────────────────
+   Quick Scan vs Monitor Mode: a segmented control rather than a dropdown,
+   because the choice is between two things and both should be readable
+   without opening anything. */
+.topo-mode-switch {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.topo-mode-btn {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: calc(var(--radius-sm, 6px) - 2px);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.topo-mode-btn:hover:not(:disabled) { color: var(--text-primary); }
+.topo-mode-btn.is-active {
+  background: var(--primary);
+  color: #fff;
+}
+/* Disabled while a scan or monitor is running — changing mode mid-run would
+   orphan the task server-side. */
+.topo-mode-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ── S6 6.6 — the SNMP opt-in ───────────────────────────────────────────
+   Deliberately *not* styled as a toggle switch. A switch reads as a display
+   preference you flip while browsing; this is a decision to transmit, and the
+   checkbox-plus-explanation shape is the one users already read as "I am
+   consenting to something". The help text sits inside the label so the whole
+   block is one click target and the caption cannot be visually orphaned from
+   the box it explains. */
+.topo-snmp-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-subtle);
+  cursor: pointer;
+}
+.topo-snmp-opt:hover { border-color: var(--text-muted); }
+.topo-snmp-opt input { margin-top: 2px; flex: 0 0 auto; cursor: pointer; }
+.topo-snmp-opt input:disabled { cursor: not-allowed; }
+.topo-snmp-opt:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+.topo-snmp-opt > span { display: flex; flex-direction: column; gap: 2px; }
+.topo-snmp-opt-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.topo-snmp-opt-help {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.topo-snmp-opt-help code {
+  font-size: 10px;
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--bg-body, transparent);
+  color: var(--text-secondary);
+}
+
+/* ── S3 P5 — graph/table view switch ────────────────────────────────────
+   Same segmented-control look as the scan-mode switch above (two mutually
+   exclusive choices, always visible) — reusing the rules rather than the
+   class names so the two controls can change independently later. */
+.topo-view-switch { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-sm, 6px);
+  background: var(--bg-subtle); border: 1px solid var(--border); margin-bottom: 8px; }
+.topo-view-btn { flex: 1 1 0; display: flex; align-items: center; justify-content: center;
+  gap: 5px; padding: 5px 8px; border: 0; border-radius: calc(var(--radius-sm, 6px) - 2px);
+  background: transparent; color: var(--text-secondary); font-size: 11.5px; font-weight: 500;
+  cursor: pointer; transition: background .15s ease, color .15s ease; }
+.topo-view-btn:hover { color: var(--text-primary); }
+.topo-view-btn.is-active { background: var(--primary); color: #fff; }
+
+/* The "still watching" indicator. Monitor Mode has no percentage to show, so
+   this is what stands in for a progress bar: proof of life, not progress. */
+.topo-monitor-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--success-soft);
+  color: var(--success-text);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.topo-live-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: topo-live-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes topo-live-pulse {
+  0%, 100% { opacity: 1;  transform: scale(1); }
+  50%      { opacity: .35; transform: scale(.8); }
+}
+
+/* Respect a reduced-motion preference: the dot still reads as "live" through
+   colour and placement without a heartbeat animation. */
+@media (prefers-reduced-motion: reduce) {
+  .topo-live-dot { animation: none; }
+}
+
+.topo-control-group { display: flex; flex-direction: column; gap: 4px; }
+
+.topo-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
+.topo-divider {
+  height: 1px;
+  background: var(--border);
+  margin: var(--sp-1) 0;
+}
+
+.topo-stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 0;
+}
+
+.topo-legend { display: flex; flex-direction: column; gap: 5px; }
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.legend-ring {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid;
+  flex-shrink: 0;
+}
+
+/* Icon-glyph swatch: the actual device/risk glyph shown inline in the legend
+   so the key matches what's drawn on the map (glyph = type, colour = risk). */
+.legend-swatch {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.legend-swatch svg { width: 18px; height: 18px; display: block; }
+
+/* Node detail panel */
+.topo-detail {
+  position: absolute;
+  top: var(--sp-4);
+  right: calc(-1 * (288px + var(--sp-4)));
+  width: 288px;
+  /* Restrained enterprise "glass": subtle frost + hairline border, keeping the
+     Grafana/Kibana register (not heavy consumer glassmorphism). Falls back to a
+     solid surface where backdrop-filter is unsupported. */
+  background: var(--topo-glass);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-md);
+  display: flex;
+  flex-direction: column;
+  transition: right 260ms cubic-bezier(.4,0,.2,1);
+  max-height: calc(100% - 32px);
+  overflow: hidden;
+  z-index: 10;
+}
+
+.topo-detail.open { right: var(--sp-4); }
+
+.detail-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.detail-body {
+  padding: var(--sp-3) var(--sp-4);
+  flex: 1;
+  overflow-y: auto;
+}
+
+.detail-kv {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.detail-kv span:first-child { color: var(--text-muted); }
+
+.detail-kv span:last-child {
+  font-weight: 500;
+  text-align: right;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-ftr {
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+/* ── Error-boundary fallback (S7 P8) ────────────────────────────────────
+   Shown in place of a subtree that threw during render — see
+   frontend/graph/src/ErrorBoundary.jsx. Lives in app.css rather than graph.css
+   because it is chrome around the React island, styled with the same panel
+   tokens as the thing it replaces, and it must not depend on the bundle that
+   just failed.
+
+   Amber, not red, and the choice is load-bearing rather than aesthetic. Red is
+   this app's severity colour: it means the scan found something on the network.
+   A rendering bug is a failure of Argus, not a finding about the host, and
+   painting it red would make the tool appear to report a problem it did not
+   find. Amber says "this software broke" without borrowing the vocabulary of
+   risk. Same reasoning as the honesty-first rule the fallback copy follows. */
+.detail-error {
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.detail-error-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-md);
+  background: var(--warning-soft);
+  color: var(--warning);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  flex-shrink: 0;
+}
+
+.detail-error-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+/* The reassurance ("the map is unaffected") is wrapped in <strong> and is the
+   one part that must survive a skim — it is what stops a render bug reading as
+   lost scan data. */
+.detail-error-body {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.detail-error-body strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Deliberately not `.btn` — the button classes live in the design system's
+   hierarchy (one primary per view, S7 P4 #14) and this sits inside a panel
+   that already has three actions in its footer. A recovery control should not
+   outrank them. */
+.detail-error-retry {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.detail-error-retry:hover {
+  background: var(--bg-subtle);
+  border-color: var(--text-muted);
+}
+
+/* Progress overlay */
+.topo-overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--topo-scrim);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+
+.topo-progress-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: var(--sp-5);
+  width: 340px;
+  box-shadow: var(--sh-lg);
+}
+
+/* Progress bar: eased so the monotonic bar glides between updates rather
+   than stepping. Longer than a frame, short enough to stay responsive. */
+#prog-bar { transition: width .45s cubic-bezier(.4, 0, .2, 1); }
+
+/* Phase stepper (① Discover → ② Sweep → ③ Scan) */
+.prog-stepper {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--sp-4);
+}
+
+.prog-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.prog-step-dot {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  transition: background .25s ease, border-color .25s ease, color .25s ease;
+}
+
+.prog-step-tick { display: none; font-size: 12px; }
+
+.prog-step-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  transition: color .25s ease;
+}
+
+.prog-step-line {
+  flex: 1;
+  height: 1.5px;
+  background: var(--border);
+  margin: 0 6px;
+  margin-bottom: 16px;   /* align with the dots, not the labels */
+  transition: background .25s ease;
+}
+
+/* Active phase */
+.prog-step.is-active .prog-step-dot {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+.prog-step.is-active .prog-step-label { color: var(--primary); font-weight: 600; }
+
+/* Completed phase — number swaps for a checkmark */
+.prog-step.is-done .prog-step-dot {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+.prog-step.is-done .prog-step-num  { display: none; }
+.prog-step.is-done .prog-step-tick { display: block; }
+.prog-step.is-done + .prog-step-line { background: var(--primary); }
+
+.prog-timer {
+  font-size: 11px;
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Port chips (shared with reports/scan detail) */
+.port-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.port-chip {
+  font-size: 11px;
+  font-family: 'JetBrains Mono', monospace;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid rgba(37,99,235,.15);
+}
+
+/* S2 F: user-assigned device tags — free text, so a distinct look from the
+   scan-derived port chips above keeps "what Argus found" and "what you said"
+   visually separate. */
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 2px 6px 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--border-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.tag-chip-remove {
+  cursor: pointer;
+  opacity: .55;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.tag-chip-remove:hover { opacity: 1; }
+
+/* ── S6 6.1 — detail-panel tabs + findings ──────────────────────────────
+   Same segmented-control look as the scan-mode and graph/table switches, with
+   its own class names for the same reason those two have theirs: three
+   controls that happen to look alike today should not be one rule that has to
+   keep them alike forever. */
+.detail-tab-switch {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  margin: 0 var(--sp-4) var(--sp-3);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.detail-tab-btn {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: calc(var(--radius-sm, 6px) - 2px);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.detail-tab-btn:hover { color: var(--text-primary); }
+.detail-tab-btn.is-active { background: var(--primary); color: #fff; }
+
+/* Count of findings, rendered inside the tab. Deliberately dimmer than the
+   label: it is a quantity, not the name of the thing. */
+.detail-tab-count { font-size: 10.5px; opacity: .8; }
+.detail-tab-count:empty { display: none; }
+
+.detail-tab-panel { display: none; }
+.detail-tab-panel.is-active { display: block; }
+
+/* One-line caveat under a section heading — used where a value is honest but
+   easy to over-read (discovery's quick port check vs. a full scan). Lighter
+   than d-quiet-note's boxed callout, which is for explaining an absence. */
+.detail-section-note {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+/* Shown in place of an empty list, saying what the surface is for. */
+.detail-empty-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border-left: 2px solid var(--border);
+}
+
+.findings-add-btn {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  /* Dashed, matching the "add tag" input's affordance — both mean "there is
+     nothing here yet, you write it". */
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color .15s ease, color .15s ease;
+}
+.findings-add-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+.findings-list { display: flex; flex-direction: column; gap: 6px; }
+.findings-list:empty { display: none; }
+
+.finding-card {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+  padding: 8px 10px;
+}
+
+.finding-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.finding-sev-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.finding-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.finding-time {
+  font-size: 10px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* User free-text, so it wraps and preserves the line breaks it was typed with
+   rather than collapsing a written paragraph into one run-on line. */
+.finding-body {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Revealed on hover *and* on keyboard focus — hover-only actions are
+   unreachable without a mouse. */
+.finding-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+  opacity: 0;
+  transition: opacity .15s ease;
+}
+.finding-card:hover .finding-actions,
+.finding-card:focus-within .finding-actions { opacity: 1; }
+
+.finding-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.finding-actions button:hover { color: var(--primary); }
+.finding-actions button.is-danger:hover { color: var(--danger); }
+
+@media (prefers-reduced-motion: reduce) {
+  .finding-actions { transition: none; }
+}
+
+/* Add / edit form */
+.finding-form {
+  border: 1px solid var(--primary);
+  border-radius: var(--r-md);
+  background: var(--primary-soft);
+  padding: 9px 10px;
+  margin-bottom: 8px;
+}
+
+.sev-picker { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; }
+
+.sev-opt {
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* The selected severity takes that severity's own colour, so the choice reads
+   as the same scale the badge below it will use. */
+.sev-opt.is-sel-info     { background: var(--info-soft);    color: var(--info-text);      border-color: var(--info); }
+.sev-opt.is-sel-low      { background: var(--bg-subtle);    color: var(--text-secondary); border-color: var(--text-muted); }
+.sev-opt.is-sel-medium   { background: var(--warning-soft); color: var(--warning-text);   border-color: var(--warning); }
+.sev-opt.is-sel-high     { background: var(--high-soft);    color: var(--high-text);      border-color: var(--high); }
+.sev-opt.is-sel-critical { background: var(--danger-soft);  color: var(--danger-text);    border-color: var(--danger); }
+
+.finding-input {
+  width: 100%;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
+.finding-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(37,99,235,.18);
+}
+
+.finding-textarea { min-height: 56px; line-height: 1.45; resize: vertical; }
+
+.finding-form-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* ── Buttons ────────────────────────────────────────────────────────────
+   Four tiers, S7 P4 #14. The rule is one PRIMARY per view — the single action
+   the page exists for (Launch Scan, Discover Network). Everything else steps
+   down to ghost. Before this pass network_discovery.html had three primaries
+   competing and reached for Bootstrap's `btn-outline-secondary`, a default the
+   rest of the app never used.
+
+     .btn-primary       filled  — the one action the view is for
+     .btn-ghost         outline — every secondary action
+     .btn-danger-ghost  outline — destructive; red ink, neutral border
+     .btn-icon          bare    — dense rows and toolbars (defined above)
+
+   Destructive actions are deliberately NOT a filled red button: filled reads as
+   "the main action here", and deleting a capture never is. Red is carried by
+   the ink, and the border only commits to red on hover.
+
+   A SELECTED state is not a tier. Layout/view pickers used to swap
+   btn-primary ⇄ btn-outline-secondary to show which was active, which made a
+   passive state look like the page's main action — see `.seg-btn` below. */
+
+/* Ghost button */
+.btn-ghost {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  border-radius: var(--r-md);
+  padding: 6px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms, color 120ms, border-color 120ms;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.btn-ghost:hover {
+  background: var(--bg-subtle);
+  border-color: var(--text-muted);
+  color: var(--text-primary);
+}
+
+/* Destructive. Same silhouette as a ghost so it never outranks the view's
+   primary; the danger reads from the ink, and the border commits only on
+   hover. Replaces `btn-outline-danger`. */
+.btn-danger-ghost {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--danger);
+  border-radius: var(--r-md);
+  padding: 6px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms, color 120ms, border-color 120ms;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.btn-danger-ghost:hover {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* Segmented picker (layout chooser, view/mode switches).
+   A selected option is a STATE, not an action, so it must not borrow
+   `.btn-primary` — doing so put a filled blue button next to the real primary
+   and made "which layout am I looking at" compete with "Discover Network".
+   Selection is shown by a tinted, bordered fill instead. */
+.seg-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  border-radius: var(--r-md);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms, color 120ms, border-color 120ms;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.seg-btn:hover {
+  background: var(--bg-subtle);
+  border-color: var(--text-muted);
+  color: var(--text-primary);
+}
+.seg-btn.is-active,
+.seg-btn[aria-pressed="true"] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+/* Mobile sidebar backdrop. NOTE: the mobile `.sidebar` transform/width and
+   `.main-wrapper` margin are defined in the single mobile block higher up in
+   this file. There used to be a SECOND `@media (max-width:768px)` block here
+   that re-declared `.sidebar { width: var(--sidebar-w) !important }` with its
+   own `width 220ms` transition — that duplicate both fought the mobile-open
+   width and gave every layout reflow a width transition to animate. Removed;
+   only the backdrop rules (unique to this block) are kept. */
+@media (max-width: 768px) {
+  .sidebar-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.4);
+    z-index: 199;
+  }
+
+  .sidebar.mobile-open ~ .sidebar-backdrop,
+  body.sidebar-open .sidebar-backdrop {
+    display: block;
+  }
+}
+
+/* Scrollbar polish */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+/* Focus ring */
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Card hover lift */
+.stat-card {
+  transition: box-shadow 180ms, transform 180ms;
+}
+.stat-card:hover {
+  box-shadow: var(--sh-md);
+  transform: translateY(-1px);
+}
+
+/* Smooth page transitions */
+.page-content {
+  animation: fadeInPage 180ms ease;
+}
+@keyframes fadeInPage {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Stat card internals ────────────────────────────────────────────── */
+.stat-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  flex-shrink: 0;
+  margin-bottom: var(--sp-3);
+}
+
+.stat-body {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.stat-delta {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat-delta.positive { color: var(--success-text); }
+
+/* Responsive network discovery sidebar */
+@media (max-width: 700px) {
+  .topo-container { flex-direction: column; }
+  .topo-sidebar { width: 100%; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+}
+
+/* ===========================================================================
+   Auth screens (S7 Phase 1.75)
+   ---------------------------------------------------------------------------
+   The gate: first run, login, sign-up, and the history-claim confirmation.
+   These pages do not extend base.html, so they carry no sidebar or topbar
+   chrome — everything they need is here.
+
+   The dark ground is --bg-sidebar in both themes. It is the one surface in
+   Argus that is already dark in light mode, so a locked app reads as locked
+   rather than as an ordinary page that happens to have a form on it.
+   ========================================================================= */
+
+.auth-body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg-sidebar);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-6) var(--sp-4);
+}
+
+.auth-shell { width: 100%; display: flex; justify-content: center; }
+
+.auth-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--bg-surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-lg);
+  padding: 30px 28px 26px;
+}
+
+.auth-brand { display: flex; align-items: center; gap: 9px; margin-bottom: 22px; }
+.auth-brand-mark {
+  width: 30px; height: 30px; border-radius: 7px; flex: none;
+  background: var(--primary); color: #fff;
+  display: grid; place-items: center;
+  font-weight: 700; font-size: 15px;
+}
+.auth-brand-name { font-weight: 650; font-size: 16px; letter-spacing: -.01em; color: var(--text-primary); }
+.auth-brand-sub { color: var(--text-muted); font-size: 11.5px; margin-top: -2px; }
+
+.auth-title { font-size: 17px; margin: 0 0 5px; letter-spacing: -.01em; color: var(--text-primary); }
+.auth-sub { color: var(--text-secondary); font-size: 13px; margin: 0 0 20px; }
+
+.auth-field { margin-bottom: 14px; }
+.auth-field label {
+  display: block; font-size: 12px; font-weight: 600;
+  color: var(--text-secondary); margin-bottom: 5px;
+}
+
+.auth-input {
+  width: 100%; padding: 9px 11px; font-size: 14px;
+  border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--bg-app); color: var(--text-primary);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+/* A username is a credential and appears verbatim in `argus user list`. */
+.auth-input-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13.5px; }
+.auth-input:focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary);
+}
+
+.auth-btn {
+  display: block; width: 100%; padding: 10px;
+  font-size: 14px; font-weight: 600; text-align: center;
+  border: none; border-radius: var(--r-md); cursor: pointer;
+  background: var(--primary); color: #fff;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  margin-top: 6px;
+}
+.auth-btn:hover { background: var(--primary-hover); color: #fff; }
+.auth-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.auth-btn-link { text-decoration: none; }
+
+.auth-hint { font-size: 11.5px; color: var(--text-muted); margin: 12px 0 0; text-align: center; }
+.auth-hint a { color: var(--primary); text-decoration: none; }
+.auth-hint a:hover { text-decoration: underline; }
+.auth-hint code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; color: var(--text-secondary); }
+
+.auth-alert {
+  border-radius: var(--r-md); padding: 11px 13px; font-size: 12.5px;
+  margin-bottom: 18px; border-left: 3px solid;
+}
+.auth-alert p { margin: 0; }
+.auth-alert p + p { margin-top: 6px; }
+.auth-alert-danger  { background: var(--danger-soft);  border-color: var(--danger);  color: var(--danger-text); }
+.auth-alert-success { background: var(--success-soft); border-color: var(--success); color: var(--success-text); }
+.auth-alert-warning { background: var(--warning-soft); border-color: var(--warning); color: var(--warning-text); }
+
+.auth-meter-label { font-size: 11px; color: var(--text-muted); margin: 5px 0 0; }
+
+/* Signed-in operator + logout, in the sidebar footer. */
+.sidebar-user {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid rgba(255,255,255,.08);
+  min-width: 0;
+}
+.sidebar-user-name {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px; color: var(--on-sidebar);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;
+}
+.sidebar-logout {
+  color: var(--on-sidebar); opacity: .65;
+  background: none; border: none; padding: 4px 6px; cursor: pointer;
+  border-radius: var(--r-sm); flex: none; line-height: 1;
+}
+.sidebar-logout:hover { opacity: 1; background: rgba(255,255,255,.08); color: var(--on-sidebar); }
+.sidebar-logout:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+/* Collapsed rail: the name has no room, but the control must stay reachable. */
+.sidebar-collapsed .sidebar-user { justify-content: center; padding-left: 0; padding-right: 0; }
+.sidebar-collapsed .sidebar-user-name { display: none; }
+
+/* ── Export menu (S7 P5 #6) ──────────────────────────────────────────
+   One component behind every export control: the per-scan menu in a Scan
+   History row, the one on Scan Detail, and the map export in the discovery
+   toolbar. Replaces three separate surfaces — a Bootstrap dropdown, a row of
+   inline format buttons, and a lone CSV button — that offered different
+   formats and looked different doing it.
+
+   Positioned relative to its own wrapper rather than to the table, so a menu
+   inside a Tabulator cell escapes the row without needing the table to allow
+   overflow. */
+.export-menu { position: relative; display: inline-flex; }
+
+.export-menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 1200;          /* above Tabulator's sticky header (z-index 10-ish) */
+  width: 272px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-lg);
+  overflow: hidden;
+  text-align: left;
+}
+/* Both set by app.js, and only when the default placement does not fit:
+   `is-flipped` when the right-aligned panel would leave the viewport on a
+   narrow window, `is-above` for a menu opened near the bottom of a long table
+   (the last row), where a downward panel would be half off-screen. */
+.export-menu-panel.is-flipped { right: auto; left: 0; }
+.export-menu-panel.is-above { top: auto; bottom: calc(100% + 6px); }
+
+.export-menu-head {
+  padding: 9px var(--sp-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.export-menu-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: 9px var(--sp-3);
+  border: 0;
+  background: none;
+  text-align: left;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.export-item:hover { background: var(--bg-subtle); color: inherit; }
+.export-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.export-item i { color: var(--text-secondary); flex: none; }
+
+.export-item-name { font-size: 13px; font-weight: 550; display: block; }
+.export-item-hint { font-size: 11.5px; color: var(--text-muted); display: block; }
+
+/* A format that cannot apply in this context is shown disabled WITH ITS
+   REASON rather than hidden — the same honesty rule the scan-mode cards
+   follow. Silently omitting it leaves the operator wondering whether Argus
+   supports the format at all. */
+.export-item.is-disabled { opacity: .5; cursor: not-allowed; }
+.export-item.is-disabled:hover { background: transparent; }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Help page (S7 P6 #18)
+
+   Replaces ~40 class names (.help-nav, .help-panel, .help-tip-box,
+   .help-table, .help-grid …) that the old template used and that had NO
+   definition anywhere in frontend/ — the page had been rendering as
+   unstyled HTML. These are the classes the rewritten template actually
+   uses; the dead names are gone with the markup that referenced them.
+
+   Search-first rather than the old sticky left-nav: the page is looked up,
+   not read, and a nav rail duplicating a seven-item list earns less than a
+   filter box does.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── Search ─────────────────────────────────────────────────────────── */
+/* Sticky so the box survives scrolling into a long topic. The ::before pad
+   covers content sliding under it — the shell itself cannot simply be
+   opaque, because the focus ring needs to overhang its edge. */
+.help-search-shell {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding-top: var(--sp-2);
+}
+.help-search-shell::before {
+  content: "";
+  position: absolute;
+  inset: -24px 0 0;
+  background: var(--bg-app);
+  z-index: -1;
+}
+
+.help-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 0 var(--sp-4);
+  box-shadow: var(--sh-sm);
+  transition: border-color 120ms, box-shadow 120ms;
+}
+.help-search:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.help-search > i { color: var(--text-muted); flex: none; }
+
+.help-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  padding: 14px 0;
+}
+.help-search-input::placeholder { color: var(--text-muted); }
+/* Chrome's native clear affordance duplicates the Esc binding and sits at an
+   awkward baseline inside a flex row. */
+.help-search-input::-webkit-search-cancel-button { display: none; }
+
+.help-search-hint {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.help-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 22px;
+  margin: var(--sp-3) 0 var(--sp-2);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.help-keyhelp {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+@media (max-width: 620px) {
+  .help-keyhelp, .help-search-hint { display: none; }
+}
+
+kbd.help-key {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 5px;
+  text-align: center;
+  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: var(--r-sm);
+}
+
+/* ── Area filters ───────────────────────────────────────────────────── */
+.help-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-5);
+}
+.help-chip {
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  padding: 5px 13px;
+  transition: color 120ms, border-color 120ms, background-color 120ms;
+}
+.help-chip:hover { color: var(--text-primary); border-color: var(--text-muted); }
+.help-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* --primary-solid, not --primary: this carries white text, and --primary is
+   theme-split to a lighter blue in dark mode that white does not clear. */
+.help-chip[aria-pressed="true"] {
+  background: var(--primary-solid);
+  border-color: var(--primary-solid);
+  color: #fff;
+}
+
+/* ── Topics ─────────────────────────────────────────────────────────── */
+.help-topics { display: grid; gap: var(--sp-4); }
+
+.help-topic {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-sm);
+  overflow: hidden;
+  scroll-margin-top: 88px;
+}
+.help-topic.is-target {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.help-topic-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  cursor: pointer;
+  list-style: none;
+}
+.help-topic-head::-webkit-details-marker { display: none; }
+.help-topic-head:hover { background: var(--bg-subtle); }
+.help-topic-head:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+.help-topic-ico {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-md);
+  display: grid;
+  place-items: center;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.help-topic-ico.is-scan { background: var(--success-soft); color: var(--success-text); }
+.help-topic-ico.is-map  { background: var(--info-soft);    color: var(--info-text); }
+.help-topic-ico.is-cli  { background: var(--warning-soft); color: var(--warning-text); }
+
+.help-topic-titles { flex: 1; min-width: 0; }
+.help-topic-name {
+  display: block;
+  font-size: 16px;
+  font-weight: 640;
+  letter-spacing: -0.01em;
+}
+.help-topic-sub {
+  display: block;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.help-topic-caret {
+  flex: none;
+  margin-top: 4px;
+  color: var(--text-muted);
+  transition: transform 150ms;
+}
+.help-topic[open] .help-topic-caret { transform: rotate(90deg); }
+
+.help-topic-body {
+  padding: var(--sp-4) var(--sp-5) var(--sp-5);
+  border-top: 1px solid var(--border-subtle);
+}
+.help-topic-body > :first-child { margin-top: 0; }
+.help-topic-body p { margin: 0 0 var(--sp-3); max-width: 68ch; }
+.help-topic-body p:last-child { margin-bottom: 0; }
+
+.help-h3 {
+  font-size: 13px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--text-secondary);
+  margin: var(--sp-5) 0 var(--sp-3);
+}
+
+/* ── Reference rows ─────────────────────────────────────────────────── */
+/* A definition list, not a <table>: these are term/description pairs with no
+   second axis, and the grid collapses to stacked rows on a phone in a way a
+   table cannot without losing its header association. */
+.help-rows {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  background: var(--border-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.help-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 210px) 1fr;
+  gap: var(--sp-4);
+  background: var(--bg-surface);
+  padding: var(--sp-3) var(--sp-4);
+}
+.help-row dt { font-weight: 550; color: var(--text-primary); }
+.help-row dd { margin: 0; font-size: 14px; color: var(--text-secondary); }
+@media (max-width: 560px) {
+  .help-row { grid-template-columns: 1fr; gap: var(--sp-1); }
+}
+
+.help-topic-body code {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+  padding: 1px 5px;
+  font-size: .88em;
+}
+.help-pre {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.help-pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+}
+.help-pre .c { color: var(--text-muted); }
+
+/* ── Callouts ───────────────────────────────────────────────────────── */
+.help-note {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+  margin: var(--sp-3) 0;
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md);
+  font-size: 14px;
+  background: var(--info-soft);
+  color: var(--info-text);
+  border: 1px solid color-mix(in srgb, var(--info) 40%, transparent);
+}
+.help-note.is-warn {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+  border-color: color-mix(in srgb, var(--warning) 40%, transparent);
+}
+.help-note.is-stop {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+.help-note > i { flex: none; margin-top: 3px; }
+.help-note p { margin: 0; max-width: none; }
+
+/* ── Empty state ────────────────────────────────────────────────────── */
+.help-empty {
+  padding: 56px var(--sp-5);
+  text-align: center;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-lg);
+}
+.help-empty-q { color: var(--text-primary); font-weight: 640; }
+
+.help-hidden { display: none !important; }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Projects page (S8 P2)
+   ═══════════════════════════════════════════════════════════════════════
+   The table is server-rendered and complete, unlike /scans which mounts
+   Tabulator over a JSON endpoint — an operator has tens of projects where
+   they have hundreds of scans, so there is nothing to paginate, and the page
+   that says "here is everything you own" should not depend on a second
+   request succeeding. These styles therefore dress real markup rather than
+   configuring a widget. */
+
+/* ── Toolbar ────────────────────────────────────────────────────────── */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+  flex-wrap: wrap;
+}
+.toolbar-spacer { flex: 1; }
+
+/* Segmented status filter. Counts are server-rendered, so the numbers are
+   right before any JS runs; app.js only hides rows. */
+.seg {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+.seg button {
+  padding: 6px 12px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.seg button:last-child { border-right: 0; }
+.seg button:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.seg button.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+.seg button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.seg .count {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  opacity: .75;
+  margin-left: 5px;
+}
+
+.filter-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 1 260px;
+  min-width: 0;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  transition: border-color 120ms;
+}
+.filter-box:focus-within { border-color: var(--primary); }
+.filter-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.filter-box input::placeholder { color: var(--text-muted); }
+.filter-box input::-webkit-search-cancel-button { -webkit-appearance: none; }
+
+/* Anchors, not buttons: the view mode rides the query string, so it survives a
+   reload, can be bookmarked, and works with JS off. */
+.view-toggle {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.view-toggle a {
+  display: flex;
+  align-items: center;
+  padding: 6px 9px;
+  border-right: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.view-toggle a:last-child { border-right: 0; }
+.view-toggle a:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.view-toggle a.active { background: var(--primary-soft); color: var(--primary); }
+.view-toggle a:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+/* ── Table ──────────────────────────────────────────────────────────── */
+.table-wrap {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-sm);
+  overflow-x: auto;
+}
+
+.projects-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.projects-table thead th {
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  text-align: left;
+  white-space: nowrap;
+}
+.projects-table thead th.num { text-align: right; }
+
+.th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.th-sort:hover { color: var(--text-primary); }
+.th-sort:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.projects-table thead th.num .th-sort { flex-direction: row-reverse; }
+
+.sort-icon { font-size: 12px; opacity: .45; }
+.projects-table thead th.is-sorted .th-sort { color: var(--text-primary); }
+.projects-table thead th.is-sorted .sort-icon { opacity: 1; color: var(--primary); }
+
+.projects-table tbody td {
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+.projects-table tbody tr:last-child td { border-bottom: 0; }
+.projects-table tbody tr:hover { background: var(--bg-subtle); }
+
+/* tabular-nums so the count columns line up as columns rather than drifting
+   with each glyph's natural width. */
+.projects-table td.num {
+  text-align: right;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.projects-table td.num.zero { color: var(--text-muted); }
+
+.p-name { display: flex; align-items: center; gap: var(--sp-3); }
+.p-name a {
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.p-name a:hover { color: var(--primary); text-decoration: underline; }
+
+.p-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--primary);
+}
+.p-dot-none {
+  background: transparent;
+  border: 1.5px dashed var(--text-muted);
+}
+
+.p-client {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.when { color: var(--text-secondary); white-space: nowrap; }
+.when.stale { color: var(--text-muted); }
+
+.row-actions {
+  display: flex;
+  gap: var(--sp-1);
+  justify-content: flex-end;
+}
+.icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.icon-btn:hover {
+  border-color: var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.icon-btn-danger:hover { border-color: var(--danger); color: var(--danger); }
+.icon-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* Unassigned is not a project, so it is visibly set apart — but it is still a
+   row, because it holds the scans that predate this phase and omitting it
+   would make a page titled "everything you own" look like data loss. */
+.projects-table tr.unassigned td { background: var(--bg-subtle); }
+.projects-table tr.unassigned .p-name a {
+  color: var(--text-secondary);
+  font-style: italic;
+}
+.unassigned-note {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.filter-empty {
+  padding: var(--sp-5);
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+}
+
+/* ── Status pills ───────────────────────────────────────────────────── */
+/* Semantic colours, not the accent: this is a state readout, the same
+   distinction the privilege badge already makes in the topbar. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pill::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pill-active { background: var(--success-soft); color: var(--success-text); }
+.pill-paused { background: var(--warning-soft); color: var(--warning-text); }
+.pill-done   { background: var(--bg-subtle);    color: var(--text-secondary); }
+.pill-none   { background: var(--bg-subtle);    color: var(--text-muted); }
+.pill-none::before { display: none; }
+
+/* ── Card view ──────────────────────────────────────────────────────── */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  gap: var(--sp-4);
+}
+
+.p-card {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-sm);
+  transition: border-color 120ms, box-shadow 120ms;
+}
+.p-card:hover { border-color: var(--primary); box-shadow: var(--sh-md); }
+
+.p-card-head { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.p-card-head .p-dot { margin-top: 6px; }
+.p-card-title { flex: 1; min-width: 0; }
+.p-card-title a {
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.p-card-title a:hover { color: var(--primary); }
+
+.p-card-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-2);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border-subtle);
+}
+.p-stat { display: grid; gap: 1px; }
+.p-stat .v {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.p-stat .v.zero { color: var(--text-muted); }
+.p-stat .k {
+  font-size: 10.5px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.p-card-foot { color: var(--text-muted); font-size: 12px; }
+
+/* ── Project modal ──────────────────────────────────────────────────── */
+.form-row { margin-bottom: var(--sp-4); }
+.form-row:last-child { margin-bottom: 0; }
+.form-row-split {
+  display: grid;
+  grid-template-columns: 1fr 120px;
+  gap: var(--sp-3);
+}
+.form-optional {
+  color: var(--text-muted);
+  font-weight: 400;
+  font-size: 11.5px;
+}
+.form-colour {
+  padding: 4px;
+  height: 38px;
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .toolbar { gap: var(--sp-2); }
+  .filter-box { flex: 1 1 100%; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Hosts page (S8 P4)
+   ═══════════════════════════════════════════════════════════════════════
+   The index reuses `.toolbar`, `.seg`, `.filter-box`, `.table-wrap` and
+   `.projects-table` wholesale — the two pages are the same object (a complete,
+   server-rendered table with a segmented filter), and forking the styles is
+   how they would drift apart. Only what is genuinely new to hosts lives here:
+   the risk dot, the sparkline, and the detail page's panels. */
+
+/* ── Risk dot ───────────────────────────────────────────────────────── */
+/* The row's lead indicator. Colour is set by `risk_bucket`, so it is the same
+   classification the dashboard's attention list uses — one classifier, one
+   set of colours, no page-local judgement about what "bad" means. */
+.risk-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  margin-top: 6px;
+  background: var(--text-muted);
+}
+.risk-success { background: var(--success); }
+.risk-warning { background: var(--warning); }
+.risk-high    { background: var(--high); }
+.risk-danger  { background: var(--danger); }
+.risk-info    { background: var(--info); }
+.risk-neutral { background: var(--text-muted); }
+
+/* Risk pills reuse `.pill`'s shape and only supply the palette. */
+.pill-risk-success { background: var(--success-soft); color: var(--success-text); }
+.pill-risk-warning { background: var(--warning-soft); color: var(--warning-text); }
+.pill-risk-high    { background: var(--high-soft);    color: var(--high-text); }
+.pill-risk-danger  { background: var(--danger-soft);  color: var(--danger-text); }
+.pill-risk-info    { background: var(--info-soft);    color: var(--info-text); }
+
+/* ── Sparkline ──────────────────────────────────────────────────────── */
+/* Inline SVG, sized here and drawn from points computed server-side. Chart.js
+   was deleted in S7 P5 and does not come back; this renders with JS off. */
+.spark {
+  display: block;
+  width: 64px;
+  height: 18px;
+  color: var(--text-muted);
+  overflow: visible;
+}
+/* Inherited by the polyline's `stroke: currentColor`, so the trend line
+   carries the host's own risk colour rather than a single accent for all. */
+.spark-success { color: var(--success); }
+.spark-warning { color: var(--warning); }
+.spark-high    { color: var(--high); }
+.spark-danger  { color: var(--danger); }
+.spark-info    { color: var(--info); }
+
+/* A host scanned once draws nothing — one point is not a trend. */
+.spark-none { color: var(--text-muted); }
+.trend-cell { width: 76px; }
+
+/* "3 confirmed" under a finding count. A second line rather than a pill, so
+   the number stays the thing the eye lands on. */
+.confirmed-of {
+  display: block;
+  /* Back to the body face: this sits inside `td.num`, which is monospace for
+     the figure above it, and prose in tabular mono reads as data. */
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--danger);
+  letter-spacing: 0;
+}
+
+.hosts-table td.num { vertical-align: top; }
+
+/* ── Host detail ────────────────────────────────────────────────────── */
+.host-title { display: flex; align-items: center; gap: var(--sp-3); }
+.host-title .risk-dot { width: 10px; height: 10px; margin-top: 0; }
+
+.header-actions { display: flex; gap: var(--sp-2); flex: none; }
+
+/* Ports and findings lead; summary and history sit beside them. The main
+   column is what the operator came for — the side column is context. */
+.host-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+}
+.host-main, .host-side { display: grid; gap: var(--sp-4); min-width: 0; }
+
+.host-panel { padding: var(--sp-4); }
+
+.panel-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-3);
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.panel-note {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.panel-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* The honesty note under the findings list. Muted and bordered rather than
+   styled as a warning: it qualifies the list above it, it is not an alert. */
+.panel-caveat {
+  display: flex;
+  gap: 7px;
+  margin: var(--sp-3) 0 0;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+/* ── Open ports ─────────────────────────────────────────────────────── */
+.port-list { list-style: none; margin: 0; padding: 0; }
+
+.port-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding: 7px 0 7px var(--sp-3);
+  border-bottom: 1px solid var(--border-subtle);
+  border-left: 2px solid transparent;
+  font-size: 13px;
+}
+.port-row:last-child { border-bottom: 0; }
+/* Service risk, from the same `service_risk` classifier the dashboard's
+   exposure list uses — telnet must read identically on both pages. */
+.port-row.risk-danger  { border-left-color: var(--danger); }
+.port-row.risk-high    { border-left-color: var(--high); }
+.port-row.risk-info    { border-left-color: var(--info); }
+.port-row.risk-neutral { border-left-color: var(--border); }
+
+.port-num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex: none;
+  min-width: 62px;
+}
+.port-proto { color: var(--text-muted); font-weight: 400; font-size: 11px; }
+.port-service { color: var(--text-primary); flex: none; }
+/* The banner is verbatim service output and can be long. Truncated with the
+   full value on the title attribute rather than wrapped, so one chatty banner
+   cannot push the rest of the list off the screen. */
+.port-banner {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* ── Findings ───────────────────────────────────────────────────────── */
+.finding-list { list-style: none; margin: 0; padding: 0; }
+
+.finding-row {
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.finding-row:last-child { border-bottom: 0; }
+
+.finding-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.finding-name { font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
+.finding-cve {
+  margin-top: 3px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.finding-body {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+/* Severity pills. `unknown` covers a finding the feed never rated — it is
+   not "low", and colouring it green would claim a rating nobody made. */
+.pill-sev-critical { background: var(--danger-soft);  color: var(--danger-text); }
+.pill-sev-high     { background: var(--high-soft);    color: var(--high-text); }
+.pill-sev-medium   { background: var(--warning-soft); color: var(--warning-text); }
+.pill-sev-low      { background: var(--info-soft);    color: var(--info-text); }
+.pill-sev-unknown  { background: var(--bg-subtle);    color: var(--text-muted); }
+
+.tag {
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+/* Confirmed vs potential is the most important distinction on this page, so
+   the two are deliberately different colours rather than shades of one. */
+.tag-confirmed { background: var(--danger-soft); color: var(--danger-text); }
+.tag-potential { background: var(--bg-subtle);   color: var(--text-muted); }
+.tag-kev       { background: var(--high-soft);   color: var(--high-text); }
+/* S8 P5: seen by an earlier scan but not the host's latest. Deliberately a
+   muted outline rather than a colour — it is a fact about coverage, not a
+   severity, and giving it a risk colour would rank it against the pills. */
+.tag-stale {
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* ── Findings page (S8 P5) ──────────────────────────────────────────── */
+/* The severity column is the one the page is sorted by, so it leads and stays
+   narrow — the finding's name is what varies in length. */
+.findings-table td { vertical-align: top; }
+.findings-table th:first-child { width: 118px; }
+
+/* CVSS beside the severity pill: the pill says which band, this says where in
+   it. Monospace so 8.8 and 10.0 line up down the column. */
+.cvss-note {
+  display: block;
+  margin-top: 3px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.svc-cell { white-space: nowrap; }
+.svc-chip {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  padding-left: 7px;
+  border-left: 2px solid var(--border);
+}
+/* Same classifier, same colours as the exposure list and the host pane. */
+.svc-risk-danger  { border-left-color: var(--danger); }
+.svc-risk-high    { border-left-color: var(--high); }
+.svc-risk-info    { border-left-color: var(--info); }
+.svc-risk-neutral { border-left-color: var(--border); }
+.svc-port {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* State pills. Open is deliberately NOT red — severity already carries the
+   badness, and colouring every open finding red would flatten Critical and Low
+   into the same alarm. Resolved is muted rather than green: Argus verified
+   nothing, the operator asserted it. */
+.pill-state-open     { background: var(--bg-subtle); color: var(--text-secondary); }
+.pill-state-resolved { background: var(--bg-subtle); color: var(--text-muted); text-decoration: line-through; }
+
+/* The evidence pane is a native <details>, so it opens with JS off. */
+.finding-detail > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  cursor: pointer;
+  list-style: none;
+  padding: 2px 0;
+}
+.finding-detail > summary::-webkit-details-marker { display: none; }
+/* The disclosure arrow is drawn here rather than left to the browser default,
+   which differs between engines and sits misaligned against a flex summary. */
+.finding-detail > summary::before {
+  content: '';
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 4px solid var(--text-muted);
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+  transition: transform .12s ease;
+}
+.finding-detail[open] > summary::before { transform: rotate(90deg); }
+.finding-detail > summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+.finding-pane {
+  margin: var(--sp-2) 0 var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--bg-subtle);
+  border-radius: var(--r-md);
+  /* Long descriptions come from the feed verbatim and can be a paragraph. The
+     pane is the one place they are allowed to wrap freely; the row above stays
+     one line. */
+  white-space: normal;
+  max-width: 720px;
+}
+
+.finding-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: var(--sp-2) var(--sp-4);
+  margin: var(--sp-3) 0 0;
+}
+.finding-facts dt {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.finding-facts dd {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.finding-resolved-note {
+  margin-top: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-left: 2px solid var(--border);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.finding-state-form {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+  flex-wrap: wrap;
+}
+.finding-note-input {
+  flex: 1;
+  min-width: 160px;
+  max-width: 320px;
+  padding: 5px var(--sp-2);
+  font-size: 12px;
+  color: var(--text-primary);
+  /* `--bg-surface`, not `--bg-subtle`: the pane around it is already subtle,
+     and an input the same colour as its container reads as disabled. */
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+.finding-note-input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+/* Page-level notices. `role="status"` in the markup, so this is only the
+   appearance — the announcement is the attribute's job. */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3);
+  border-radius: var(--r-md);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.notice-info {
+  background: var(--info-soft);
+  color: var(--info-text);
+}
+
+/* ── Summary facts ──────────────────────────────────────────────────── */
+/* Host risk score breakdown (risk.host_risk): one row per contributing point. */
+.risk-breakdown {
+  list-style: none;
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  font-size: 12.5px;
+  display: grid;
+  gap: 5px;
+}
+.risk-breakdown .mono {
+  display: inline-block;
+  min-width: 3.2em;
+  color: var(--text-muted);
+}
+
+.host-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 7px var(--sp-3);
+  margin: 0;
+  font-size: 12.5px;
+}
+.host-facts dt { color: var(--text-muted); }
+.host-facts dd { margin: 0; color: var(--text-primary); text-align: right; }
+
+/* ── Timeline ───────────────────────────────────────────────────────── */
+.timeline { list-style: none; margin: 0; padding: 0; }
+
+.timeline-entry {
+  position: relative;
+  padding: 0 0 var(--sp-4) var(--sp-4);
+  border-left: 1px solid var(--border);
+}
+.timeline-entry:last-child { border-left-color: transparent; padding-bottom: 0; }
+.timeline-entry::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  border: 1px solid var(--bg-surface);
+}
+
+.timeline-when { display: grid; gap: 1px; }
+.timeline-when a {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+.timeline-when a:hover { color: var(--primary); }
+.timeline-meta { font-size: 11px; color: var(--text-muted); }
+
+.timeline-changes { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; }
+.timeline-change { margin: 6px 0 0; font-size: 12px; }
+.timeline-change.neutral { color: var(--text-muted); }
+
+.change { font-size: 12px; line-height: 1.45; }
+/* Direction, not severity: something newly open or newly found is worse than
+   before, something closed or gone is better. Neither is a risk rating. */
+.change.worse  { color: var(--danger-text); }
+.change.better { color: var(--success-text); }
+
+.timeline-more { margin: var(--sp-3) 0 0; }
+
+@media (max-width: 1100px) {
+  /* The side column stops being a side column before it gets too narrow to
+     read; summary and history stack under the ports and findings. */
+  .host-grid { grid-template-columns: minmax(0, 1fr); }
+}

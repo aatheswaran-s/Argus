@@ -1,0 +1,968 @@
+{% extends "base.html" %}
+{% block title %}New Scan{% endblock %}
+
+{% block content %}
+
+<!-- ── Config view (shown initially) ────────────────────────────── -->
+<div id="configView">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">New Scan</h1>
+      <p class="page-subtitle">Configure and launch a live port scan</p>
+    </div>
+  </div>
+
+  <div class="scan-layout">
+    <!-- Form -->
+    <div class="surface scan-form-card" id="scanFormCard">
+      <div class="scan-form-header">
+        <h2 class="scan-form-title">
+          <i class="bi bi-radar me-2 text-primary"></i>Target Configuration
+        </h2>
+      </div>
+
+      <form id="scanForm" novalidate>
+        <div class="form-section">
+          <label class="form-label" for="target">Target Host <span class="text-danger">*</span></label>
+          <div class="input-group">
+            <span class="input-group-text"><i class="bi bi-hdd-network"></i></span>
+            <input type="text" class="form-control form-control-mono" id="target" name="target"
+                   placeholder="192.168.1.1 or hostname.local" required autofocus autocomplete="off" />
+          </div>
+          <div class="form-hint">IPv4 address or resolvable hostname</div>
+        </div>
+
+        {# S8 P3: the engagement this scan is filed under. Defaulted to the
+           current project (the one the switcher names) so the common case is
+           already correct and the field is a confirmation, not a chore.
+           Submitted by `new FormData(scanForm)` like every other named field —
+           no JS reads it. Hidden entirely when no projects exist, since a
+           one-option picker reading "Unassigned" is a question with no answer. #}
+        {% if projects %}
+        <div class="form-section">
+          <label class="form-label" for="project_id">Project</label>
+          <div class="input-group">
+            {# `bi-folder`, the same glyph the sidebar and the projects page use
+               for a project — a second folder variant here would read as a
+               different kind of thing. #}
+            <span class="input-group-text"><i class="bi bi-folder"></i></span>
+            <select class="form-select" id="project_id" name="project_id">
+              {% for p in projects %}
+              <option value="{{ p.id }}" {% if p.id == selected_project_id %}selected{% endif %}>
+                {{ p.name }}{% if p.client %} · {{ p.client }}{% endif %}
+              </option>
+              {% endfor %}
+              <option value="" {% if not selected_project_id %}selected{% endif %}>Unassigned</option>
+            </select>
+          </div>
+          <div class="form-hint">Which engagement this scan belongs to</div>
+        </div>
+        {% endif %}
+
+        <div class="form-section">
+          <label class="form-label" for="port_range">Port Range</label>
+          <div class="input-group">
+            <span class="input-group-text"><i class="bi bi-hash"></i></span>
+            <input type="text" class="form-control form-control-mono" id="port_range" name="port_range"
+                   value="1-1024" placeholder="1-1024" />
+          </div>
+          <div class="form-hint">Format: <code>start-end</code> (e.g. <code>1-65535</code>)</div>
+        </div>
+
+        <div class="form-section">
+          <span class="form-label d-block mb-2">Quick Presets</span>
+          <div class="preset-chips">
+            <button type="button" class="preset-chip" data-range="1-1024">Top 1024</button>
+            <button type="button" class="preset-chip" data-range="1-65535">Full scan</button>
+            <button type="button" class="preset-chip" data-range="21,22,23,25,53,80,110,143,443,445,3389">Common</button>
+            <button type="button" class="preset-chip" data-range="80,443,8080,8443,8000,3000">Web</button>
+            <button type="button" class="preset-chip" data-range="22,3389,5900,23">Remote</button>
+            <button type="button" class="preset-chip preset-chip-danger" id="aggressivePreset"
+                    aria-pressed="false"
+                    title="timeout=0.3s, threads=300 — fast but noisy. Click again to restore your previous values.">⚡ Aggressive</button>
+          </div>
+        </div>
+
+        <!-- Vulnerability Detection (main form — visible by default) -->
+        <div class="form-section">
+          <div class="vuln-toggle-row">
+            <div>
+              <label class="form-label mb-1">Vulnerability Detection</label>
+              <div class="form-hint">Match open ports against known CVEs after each port is found</div>
+            </div>
+            <div class="form-check form-switch ms-auto mt-1">
+              <input class="form-check-input" type="checkbox" id="run_vulns" name="run_vulns"
+                     role="switch" value="on" checked />
+              <label class="form-check-label fw-medium" for="run_vulns" id="vulnToggleLabel">On</label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Host Alive Check -->
+        <div class="form-section">
+          <div class="vuln-toggle-row">
+            <div>
+              <label class="form-label mb-1">Host Alive Check</label>
+              <div class="form-hint">Ping target before scanning — skip if host is unreachable</div>
+            </div>
+            <div class="form-check form-switch ms-auto mt-1">
+              <input class="form-check-input" type="checkbox" id="ping_check" name="ping_check"
+                     role="switch" value="on" />
+              <label class="form-check-label fw-medium" for="ping_check" id="pingToggleLabel">Off</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <button class="advanced-toggle" type="button" data-bs-toggle="collapse"
+                  data-bs-target="#advancedOptions" aria-expanded="false">
+            <i class="bi bi-sliders me-2"></i>Advanced Options
+            <i class="bi bi-chevron-down ms-auto toggle-chevron"></i>
+          </button>
+          <div class="collapse mt-3" id="advancedOptions">
+
+            <!-- Row 1: Timeout + Threads -->
+            <div class="advanced-grid mb-3">
+              <div>
+                <label class="form-label" for="timeout">Timeout (s)</label>
+                <input type="number" class="form-control" id="timeout" name="timeout"
+                       value="1.0" min="0.1" max="10" step="0.1" />
+                <div class="form-hint">Per-port connection timeout</div>
+              </div>
+              <div>
+                <label class="form-label" for="threads">Threads</label>
+                <input type="number" class="form-control" id="threads" name="threads"
+                       value="100" min="1" max="500" />
+                <div class="form-hint">Concurrent scan threads</div>
+              </div>
+            </div>
+
+            <!-- Row 2: Probe delay only (vuln toggle moved to main form) -->
+            <div class="advanced-grid mb-3">
+              <div>
+                <label class="form-label" for="probe_delay">Probe Delay (s)</label>
+                <input type="number" class="form-control" id="probe_delay" name="probe_delay"
+                       value="0" min="0" max="5" step="0.05" />
+                <div class="form-hint">Delay per thread before connecting — slows scan, reduces IDS noise</div>
+              </div>
+            </div>
+
+            <!-- Scan Modes — real controls, enabled from the server-rendered
+                 privilege check (S7 P2 #11). The `disabled` attribute below is
+                 a courtesy: POST /api/scan re-checks the same gate on submit,
+                 so a stale page or a hand-crafted request is refused there. -->
+            <div class="adv-section-title mb-2">
+              <i class="bi bi-shield-lock me-1 text-primary"></i>Scan Modes
+            </div>
+            <div class="adv-mode-grid mb-2">
+
+              <label class="adv-mode-card{% if not raw_ok %} adv-mode-disabled{% endif %}"
+                     for="syn" id="mode-card-syn"
+                     title="{% if raw_ok %}Half-open TCP — reports filtered ports a connect scan cannot see{% else %}{{ raw_refusal }}{% endif %}">
+                <div class="adv-mode-icon"><i class="bi bi-incognito"></i></div>
+                <div class="adv-mode-body">
+                  <div class="adv-mode-name">Stealth SYN Scan</div>
+                  <div class="adv-mode-desc">Half-open TCP — no handshake, reports filtered ports</div>
+                  {% if not raw_ok %}
+                  <span class="adv-mode-badge" id="mode-reason-syn">{{ raw_refusal }}</span>
+                  {% endif %}
+                </div>
+                <div class="form-check form-switch adv-mode-switch">
+                  <input class="form-check-input" type="checkbox" role="switch"
+                         id="syn" name="syn" value="on"
+                         {% if not raw_ok %}disabled{% endif %} />
+                </div>
+              </label>
+
+              <label class="adv-mode-card{% if not raw_ok %} adv-mode-disabled{% endif %}"
+                     for="decoy" id="mode-card-decoy"
+                     title="{% if raw_ok %}Hides real probes among spoofed SYNs from decoy sources{% else %}{{ raw_refusal }}{% endif %}">
+                <div class="adv-mode-icon"><i class="bi bi-people"></i></div>
+                <div class="adv-mode-body">
+                  <div class="adv-mode-name">Decoy Scan</div>
+                  <div class="adv-mode-desc">Masks the real source among decoy IPs</div>
+                  {% if not raw_ok %}
+                  <span class="adv-mode-badge" id="mode-reason-decoy">{{ raw_refusal }}</span>
+                  {% endif %}
+                </div>
+                <div class="form-check form-switch adv-mode-switch">
+                  <input class="form-check-input" type="checkbox" role="switch"
+                         id="decoy" name="decoy" value="on"
+                         {% if not raw_ok %}disabled{% endif %} />
+                </div>
+              </label>
+
+              <label class="adv-mode-card{% if not raw_ok %} adv-mode-disabled{% endif %}"
+                     for="mac_spoof" id="mode-card-mac"
+                     title="{% if raw_ok %}Changes the adapter's MAC address for the scan, then restores it{% else %}{{ raw_refusal }}{% endif %}">
+                <div class="adv-mode-icon"><i class="bi bi-ethernet"></i></div>
+                <div class="adv-mode-body">
+                  <div class="adv-mode-name">MAC Spoof</div>
+                  <div class="adv-mode-desc">Changes the adapter MAC, restored after the scan</div>
+                  {% if not raw_ok %}
+                  <span class="adv-mode-badge" id="mode-reason-mac">{{ raw_refusal }}</span>
+                  {% endif %}
+                </div>
+                <div class="form-check form-switch adv-mode-switch">
+                  <input class="form-check-input" type="checkbox" role="switch"
+                         id="mac_spoof" name="mac_spoof" value="on"
+                         {% if not raw_ok %}disabled{% endif %} />
+                </div>
+              </label>
+
+            </div>
+
+            <!-- Per-mode settings, revealed only by the mode that owns them -->
+            <div class="advanced-grid mb-3" id="decoyOptions" hidden>
+              <div>
+                <label class="form-label" for="num_decoys">Decoy Count</label>
+                <input type="number" class="form-control" id="num_decoys" name="num_decoys"
+                       value="5" min="1" max="20" />
+                <div class="form-hint">Spoofed sources per probe — more cover, more traffic</div>
+              </div>
+            </div>
+            <div class="advanced-grid mb-3" id="macOptions" hidden>
+              <div>
+                <label class="form-label" for="mac_vendor">Spoofed Vendor</label>
+                <select class="form-select" id="mac_vendor" name="mac_vendor">
+                  <option value="random" selected>Random (locally administered)</option>
+                  <option value="Apple">Apple</option>
+                  <option value="Cisco">Cisco</option>
+                  <option value="Dell">Dell</option>
+                  <option value="HP">HP</option>
+                  <option value="Intel">Intel</option>
+                  <option value="Samsung">Samsung</option>
+                </select>
+                <div class="form-hint">Picks an OUI prefix so the fake MAC looks like that vendor</div>
+              </div>
+            </div>
+
+            <div class="form-hint mb-1" id="modeHint">
+              {% if raw_ok %}
+              <i class="bi bi-shield-check me-1 text-success"></i>
+              Raw-socket modes are available on this host. SYN and Decoy are alternative
+              engines — pick one. Neither reads banners, so vulnerability matching is
+              skipped for them.
+              {% else %}
+              <i class="bi bi-shield-exclamation me-1 text-warning"></i>
+              {{ raw_refusal }} Until then these three modes stay off; the standard
+              connect scan is unaffected.
+              {% endif %}
+            </div>
+
+          </div>
+        </div>
+
+        <div class="scan-form-actions">
+          <div id="formError" class="alert alert-danger d-none mb-3" role="alert"></div>
+          <button type="submit" class="btn btn-primary btn-lg w-100" id="scanBtn">
+            <i class="bi bi-radar me-2"></i>Launch Scan
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Info panel -->
+    <aside class="scan-info">
+      <div class="surface info-card">
+        <h3 class="info-title"><i class="bi bi-info-circle me-2 text-primary"></i>Scan Notes</h3>
+        <ul class="info-list">
+          <li>Only scan hosts you own or have explicit written permission to test.</li>
+          <li>Full scans (1–65535) can take several minutes.</li>
+          <li>Results are saved automatically to the database and a text record.</li>
+          <li>Vulnerability matching runs after each open port is found.</li>
+        </ul>
+      </div>
+      <div class="surface info-card">
+        <h3 class="info-title"><i class="bi bi-terminal me-2 text-primary"></i>CLI Equivalent</h3>
+        <pre class="cli-preview" id="cliPreview">argus 192.168.1.1 -p 1-1024</pre>
+      </div>
+
+      <!-- Active options explain box — hidden when all defaults -->
+      <div class="surface info-card" id="cmdExplainCard" style="display:none;">
+        <h3 class="info-title"><i class="bi bi-info-circle me-2 text-primary"></i>Active Options</h3>
+        <div id="cmdExplainList" class="cmd-explain-list"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- ── Live scan view (shown while scanning / after done) ────────── -->
+<div id="scanView" hidden>
+
+  <!-- Status header -->
+  <div class="page-header">
+    <div>
+      <h1 class="page-title" id="liveTarget">—</h1>
+      <p class="page-subtitle" id="livePortRange">Ports —</p>
+    </div>
+    <div class="d-flex align-items-center gap-3">
+      <span class="text-secondary small" id="elapsedDisplay">0s</span>
+      <span id="statusBadge" class="badge badge-info">Scanning…</span>
+    </div>
+  </div>
+
+  <!-- Shown when this view was restored from a background task rather than
+       started here, so the results don't appear out of nowhere. -->
+  <div id="reattachBanner" class="alert alert-info d-none mb-3" role="status">
+    <i class="bi bi-arrow-repeat me-2"></i>
+    <span id="reattachMsg"></span>
+  </div>
+
+  <!-- Progress bar -->
+  <div class="surface mb-4 p-4">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <span class="small text-secondary" id="progressLabel">Initialising…</span>
+      <span class="small fw-semibold text-primary" id="progressPct">0%</span>
+    </div>
+    <div class="progress" style="height:8px;border-radius:4px">
+      <div id="scanProgressBar" class="progress-bar progress-bar-striped progress-bar-animated"
+           role="progressbar" style="width:0%;background:var(--primary)"></div>
+    </div>
+  </div>
+
+  <!-- Open ports table -->
+  <div class="surface mb-4">
+    <div class="table-header">
+      <h2 class="table-title">Open Ports</h2>
+      <span id="openCountBadge" class="badge badge-success">0 found</span>
+    </div>
+    <div id="noPortsYet" class="table-empty">
+      <i class="bi bi-radar spin-slow"></i>
+      <p class="text-secondary">Scanning… open ports will appear here in real time</p>
+    </div>
+    <div class="table-responsive" id="liveTableWrapper" hidden>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Port</th>
+            <th>Service</th>
+            <th>Banner</th>
+            <th>Vulns</th>
+            <th>Found at</th>
+          </tr>
+        </thead>
+        <tbody id="liveResultsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Ping result banner -->
+  <div id="pingResultBanner" class="alert d-none mb-3" role="alert">
+    <i class="bi me-2" id="pingResultIcon"></i>
+    <span id="pingResultMsg"></span>
+  </div>
+
+  <!-- MAC spoof status (S7 P2 #11). Its own banner, not a toast: this one
+       changes the state of the operator's machine, and both the "it failed,
+       you are scanning from your real MAC" and the "it could not be restored"
+       cases must stay on screen rather than fading after 5 seconds. -->
+  <div id="macSpoofBanner" class="alert d-none mb-3" role="status">
+    <i class="bi bi-ethernet me-2"></i>
+    <span id="macSpoofMsg"></span>
+  </div>
+
+  <!-- Filtered ports — the finding only a SYN scan can report -->
+  <div id="filteredPanel" class="surface mb-4 p-4 d-none">
+    <div class="d-flex align-items-center gap-3">
+      <i class="bi bi-shield-slash text-warning fs-4"></i>
+      <div>
+        <div class="small text-secondary fw-semibold text-uppercase mb-1">Filtered Ports</div>
+        <div id="filteredMsg"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OS fingerprint result (revealed on done) -->
+  <div id="osFingerprintPanel" class="surface mb-4 p-4 d-none">
+    <div class="d-flex align-items-center gap-3">
+      <i class="bi bi-cpu text-primary fs-4"></i>
+      <div>
+        <div class="small text-secondary fw-semibold text-uppercase mb-1">OS Fingerprint (heuristic)</div>
+        <span id="osHintBadge" class="badge badge-info fs-6 px-3 py-2"></span>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Error banner (hidden by default) -->
+  <div id="scanErrorBanner" class="alert alert-danger d-none mb-4" role="alert">
+    <i class="bi bi-exclamation-circle-fill me-2"></i>
+    <span id="scanErrorMsg"></span>
+  </div>
+
+  <!-- Done actions (revealed on completion) -->
+  <div id="doneActions" class="d-flex gap-3 flex-wrap" hidden>
+    <a id="historyBtn" href="/scans" class="btn btn-primary">
+      <i class="bi bi-clock-history me-2"></i>View in History
+    </a>
+    <a href="/scan" class="btn btn-ghost">
+      <i class="bi bi-radar me-2"></i>New Scan
+    </a>
+    <a href="/" class="btn btn-ghost">
+      <i class="bi bi-grid-1x2 me-2"></i>Dashboard
+    </a>
+  </div>
+
+</div><!-- /scanView -->
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* ── Pre-fill from URL params (?target= &ports= &vuln=) ─────────── */
+(function () {
+  const params = new URLSearchParams(window.location.search);
+  const t = params.get('target');
+  const po = params.get('ports');
+  const v = params.get('vuln');
+  if (t) document.getElementById('target').value = t;
+  if (po) document.getElementById('port_range').value = po;
+  if (v === '1') {
+    const chk = document.getElementById('run_vulns');
+    if (chk) chk.checked = true;
+  }
+  if (t || po) {
+    const range = po || '1-1024';
+    document.getElementById('cliPreview').textContent =
+      `argus ${t || ''} -p ${range}${v === '1' ? ' -v' : ''}`;
+  }
+})();
+
+/* ── Preset chips ──────────────────────────────────────────────── */
+// Aggressive has no data-range (it sets timeout/threads, not ports), so it
+// gets its own active toggle below rather than joining this range-driven set.
+document.querySelectorAll('.preset-chip[data-range]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.getElementById('port_range').value = btn.dataset.range;
+    document.querySelectorAll('.preset-chip[data-range]').forEach(b =>
+      b.classList.toggle('is-active', b === btn));
+    updatePreview();
+  });
+});
+
+// A manual edit means the field no longer reflects any preset — clear the
+// active state rather than leaving a chip highlighted for a range it no
+// longer set.
+document.getElementById('port_range').addEventListener('input', () => {
+  document.querySelectorAll('.preset-chip[data-range]').forEach(b =>
+    b.classList.remove('is-active'));
+});
+
+/* ── Vuln toggle label ─────────────────────────────────────────── */
+const vulnChk   = document.getElementById('run_vulns');
+const vulnLabel = document.getElementById('vulnToggleLabel');
+function updateVulnLabel() {
+  vulnLabel.textContent = vulnChk.checked ? 'On' : 'Off';
+  updatePreview();
+}
+vulnChk.addEventListener('change', updateVulnLabel);
+
+/* ── Ping check toggle label ──────────────────────────────────── */
+const pingChk   = document.getElementById('ping_check');
+const pingLabel = document.getElementById('pingToggleLabel');
+pingChk.addEventListener('change', () => {
+  pingLabel.textContent = pingChk.checked ? 'On' : 'Off';
+  updatePreview();
+});
+
+/* ── Aggressive mode preset ──────────────────────────────────── */
+// S7 P2 (#10): this is a real on/off toggle. It used to only ever `add`
+// `is-active`, so a second click restyled nothing and — worse — left 0.3s/300
+// threads applied with no way back short of retyping both fields. Clicking off
+// now restores whatever the two fields held before it was switched on.
+const aggressiveChip = document.getElementById('aggressivePreset');
+const AGGRESSIVE = { timeout: '0.3', threads: '300' };
+let aggressivePrev = null;   // non-null only while the preset is applied
+
+function setAggressive(on) {
+  const timeoutEl = document.getElementById('timeout');
+  const threadsEl = document.getElementById('threads');
+  if (on) {
+    // Capture before overwriting, so "off" has something to restore. Guarded
+    // against double-apply, which would otherwise snapshot the preset's own
+    // values and make the restore a no-op.
+    if (!aggressivePrev) {
+      aggressivePrev = { timeout: timeoutEl.value, threads: threadsEl.value };
+    }
+    timeoutEl.value = AGGRESSIVE.timeout;
+    threadsEl.value = AGGRESSIVE.threads;
+  } else if (aggressivePrev) {
+    timeoutEl.value = aggressivePrev.timeout;
+    threadsEl.value = aggressivePrev.threads;
+    aggressivePrev = null;
+  }
+  aggressiveChip.classList.toggle('is-active', on);
+  aggressiveChip.setAttribute('aria-pressed', on ? 'true' : 'false');
+  updatePreview();
+}
+
+aggressiveChip.addEventListener('click', () => {
+  const turningOn = !aggressiveChip.classList.contains('is-active');
+  setAggressive(turningOn);
+  // Open advanced options so the user sees what changed. Only on the way on —
+  // expanding a panel while switching the preset off would be a non-sequitur.
+  if (turningOn) {
+    const advEl = document.getElementById('advancedOptions');
+    if (advEl && !advEl.classList.contains('show')) {
+      new bootstrap.Collapse(advEl, { toggle: true });
+    }
+  }
+});
+
+// A manual edit of either field it sets means the field no longer reflects
+// the preset — clear its active state rather than leaving it highlighted.
+// The snapshot is dropped with it: those edited values are the user's own now,
+// so a later toggle-off has nothing older to restore them to.
+['timeout', 'threads'].forEach(id =>
+  document.getElementById(id).addEventListener('input', () => {
+    aggressiveChip.classList.remove('is-active');
+    aggressiveChip.setAttribute('aria-pressed', 'false');
+    aggressivePrev = null;
+  }));
+
+/* ── Scan modes (S7 P2 #11) ───────────────────────────────────── */
+// These are null-safe throughout: when the host lacks a raw packet layer the
+// server still renders the inputs (disabled), but a future template change
+// could drop them entirely, and a ReferenceError here would take the whole
+// form's script down with it.
+const synChk  = document.getElementById('syn');
+const decoyChk = document.getElementById('decoy');
+const macChk  = document.getElementById('mac_spoof');
+
+// SYN and decoy are alternative engines, not layers: decoy hides *connect*
+// probes among spoofed SYNs, so "both" describes no real scan. Turning one on
+// turns the other off here, and the server rejects the pair outright if a
+// hand-built POST asks for it anyway.
+function _exclusive(on, off) {
+  if (!on || !off) return;
+  on.addEventListener('change', () => {
+    if (on.checked && off.checked) off.checked = false;
+    _syncModeOptions();
+    updatePreview();
+  });
+}
+_exclusive(synChk, decoyChk);
+_exclusive(decoyChk, synChk);
+
+if (macChk) macChk.addEventListener('change', () => { _syncModeOptions(); updatePreview(); });
+
+// Each mode's own settings appear only while that mode is on — three always-on
+// fields for modes nobody selected is noise in a panel that already has six.
+function _syncModeOptions() {
+  const decoyOpts = document.getElementById('decoyOptions');
+  const macOpts   = document.getElementById('macOptions');
+  if (decoyOpts) decoyOpts.hidden = !(decoyChk && decoyChk.checked);
+  if (macOpts)   macOpts.hidden   = !(macChk && macChk.checked);
+}
+['num_decoys', 'mac_vendor'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('change', updatePreview);
+});
+_syncModeOptions();
+
+/* ── Live CLI preview ──────────────────────────────────────────── */
+const targetEl   = document.getElementById('target');
+const rangeEl    = document.getElementById('port_range');
+const previewEl  = document.getElementById('cliPreview');
+
+const _PRESET_LABELS = {
+  '1-1024':  null,
+  '1-65535': { icon: 'bi-exclamation-triangle text-warning', text: 'Full scan (1–65535): probes all TCP ports — can take several minutes on a LAN and longer over WAN.' },
+  '21,22,23,25,53,80,110,143,443,445,3389': { icon: 'bi-shield-exclamation text-danger', text: 'Common preset: targets the most frequently exploited ports including Telnet (23), SMB (445), and RDP (3389).' },
+  '80,443,8080,8443,8000,3000': { icon: 'bi-globe text-primary', text: 'Web preset: scans HTTP/HTTPS ports only — good for auditing web-exposed services.' },
+  '22,3389,5900,23': { icon: 'bi-laptop text-primary', text: 'Remote access preset: SSH, RDP, VNC, and Telnet — these are the most targeted remote management ports.' },
+};
+
+function updatePreview() {
+  const t       = targetEl.value.trim() || '192.168.1.1';
+  const p       = rangeEl.value.trim()  || '1-1024';
+  const noV     = vulnChk && !vulnChk.checked ? ' --no-vulns' : '';
+  const ping    = pingChk && pingChk.checked ? ' --ping-check' : '';
+  const delayEl = document.getElementById('probe_delay');
+  const delayV  = delayEl ? parseFloat(delayEl.value) : 0;
+  const delay   = delayV > 0 ? ` --delay ${delayV}` : '';
+
+  // Mode flags, matching the real CLI (`-S`, `-D NUM`, `-m VENDOR`). `-r` rides
+  // along with `-m` because the web flow always restores the MAC afterwards —
+  // printing `-m` alone would describe a command that leaves the adapter
+  // spoofed, which is not what this form does.
+  const syn   = synChk && synChk.checked ? ' -S' : '';
+  const decoy = decoyChk && decoyChk.checked
+    ? ` -D ${document.getElementById('num_decoys').value || 5}` : '';
+  const mac   = macChk && macChk.checked
+    ? ` -m ${document.getElementById('mac_vendor').value || 'random'} -r` : '';
+
+  previewEl.textContent = `argus ${t} -p ${p}${syn}${decoy}${mac}${noV}${ping}${delay}`;
+  _updateExplain(p, noV, ping);
+}
+targetEl.addEventListener('input', updatePreview);
+rangeEl.addEventListener('input', updatePreview);
+
+function _updateExplain(portRange, noV, ping) {
+  const items = [];
+
+  const presetInfo = _PRESET_LABELS[portRange];
+  if (presetInfo) items.push(presetInfo);
+
+  const timeoutVal = parseFloat(document.getElementById('timeout').value);
+  const threadsVal = parseInt(document.getElementById('threads').value);
+  const delayVal   = parseFloat(document.getElementById('probe_delay').value);
+
+  if (timeoutVal <= 0.3 && threadsVal >= 200) {
+    items.push({ icon: 'bi-lightning-fill text-danger', text: 'Aggressive mode: 300 threads and 0.3s timeout — very fast but generates significant traffic. Use only on your own LAN.' });
+  } else {
+    if (timeoutVal < 0.5) items.push({ icon: 'bi-clock text-warning', text: `Low timeout (${timeoutVal}s): fast but may miss slow-responding services or WAN targets.` });
+    if (timeoutVal > 2)   items.push({ icon: 'bi-clock text-info',    text: `High timeout (${timeoutVal}s): catches slow-responding hosts but each port takes longer to time out.` });
+    if (threadsVal > 200) items.push({ icon: 'bi-cpu text-warning',   text: `${threadsVal} threads: high concurrency may trigger rate-limiting or firewall bans on the target.` });
+    if (threadsVal < 30)  items.push({ icon: 'bi-cpu text-secondary', text: `${threadsVal} threads: low concurrency — scan will be slow but gentle on the target and network.` });
+  }
+
+  if (delayVal > 0) items.push({ icon: 'bi-hourglass-split text-secondary', text: `Probe delay ${delayVal}s: each thread pauses before connecting — reduces IDS noise and slows scan rate significantly.` });
+  if (noV)   items.push({ icon: 'bi-shield-slash text-secondary', text: 'Vulnerability detection is off — open ports will be listed without CVE matching. Faster, but no vuln data.' });
+  if (ping)  items.push({ icon: 'bi-wifi text-success', text: 'Host alive check: target will be pinged before scanning. Scan aborts automatically if the host is unreachable.' });
+
+  // Scan modes. Each says what the operator gives up as well as what they get —
+  // the half-open engines trade banners and CVE matching for stealth, and that
+  // is the surprise worth naming before the scan runs rather than after.
+  if (synChk && synChk.checked) {
+    items.push({ icon: 'bi-incognito text-primary', text: 'Stealth SYN scan: sends a SYN and reads the reply without completing the handshake, so the target logs no connection — and firewalled ports report as filtered rather than closed. No banner is read, so vulnerability matching is skipped.' });
+  }
+  if (decoyChk && decoyChk.checked) {
+    const n = document.getElementById('num_decoys').value || 5;
+    items.push({ icon: 'bi-people text-primary', text: `Decoy scan: each port is probed alongside spoofed SYNs from ${n} decoy sources, so your address is one of ${Number(n) + 1} in the target's logs rather than the only one. Real probes still complete a handshake; no banner or CVE data is collected.` });
+  }
+  if (macChk && macChk.checked) {
+    const v = document.getElementById('mac_vendor').value || 'random';
+    items.push({ icon: 'bi-ethernet text-warning', text: `MAC spoof (${v}): the adapter's hardware address is changed before the scan and restored when it ends. This affects the whole machine, not just this scan, and briefly drops the interface — expect a short network interruption.` });
+  }
+
+  const card = document.getElementById('cmdExplainCard');
+  const list = document.getElementById('cmdExplainList');
+  if (items.length === 0) { card.style.display = 'none'; return; }
+
+  list.innerHTML = items.map(it =>
+    `<div class="cmd-explain-item"><i class="bi ${it.icon} me-2 flex-shrink-0"></i><span>${it.text}</span></div>`
+  ).join('');
+  card.style.display = 'block';
+}
+
+/* ── Wire advanced inputs to preview + explain ─────────────────── */
+['timeout', 'threads', 'probe_delay'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('input', updatePreview);
+});
+
+/* ── Advanced toggle chevron ──────────────────────────────────── */
+const adv = document.getElementById('advancedOptions');
+if (adv) {
+  adv.addEventListener('show.bs.collapse', () => {
+    document.querySelector('.toggle-chevron').style.transform = 'rotate(180deg)';
+  });
+  adv.addEventListener('hide.bs.collapse', () => {
+    document.querySelector('.toggle-chevron').style.transform = '';
+  });
+}
+
+/* ── Form submit → SSE ─────────────────────────────────────────── */
+/* Switch to the live view and start the elapsed clock.
+   `startedAt` lets a REATTACHED scan count from when the scan actually began
+   rather than from page load. */
+let timerInterval = null;
+
+function _enterScanView(target, portRange, startedAt) {
+  document.getElementById('configView').hidden = true;
+  document.getElementById('scanView').hidden   = false;
+
+  document.getElementById('liveTarget').textContent    = target;
+  document.getElementById('livePortRange').textContent = 'Ports: ' + portRange;
+
+  const startTs   = startedAt || Date.now();
+  const elapsedEl = document.getElementById('elapsedDisplay');
+  clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    const s = Math.round((Date.now() - startTs) / 1000);
+    elapsedEl.textContent = s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+  }, 1000);
+}
+
+/* Attach to a scan task's SSE stream.
+ *
+ * Used for BOTH a scan just started here and one picked up on page load after
+ * navigating away. The server replays every event missed before switching to
+ * live, so this one handler rebuilds the view either way: a reattach paints the
+ * ports already found, then the current progress, then follows along. */
+function attachToScan(taskId) {
+  ArgusTasks.remember('scan', taskId);
+
+  const es = new EventSource(`/api/scan/${taskId}/stream`);
+  let openCount = 0;
+
+  es.onmessage = (evt) => {
+    const ev = JSON.parse(evt.data);
+
+    if (ev.type === 'ping') return;
+
+    if (ev.type === 'ping_result') {
+      const banner = document.getElementById('pingResultBanner');
+      const icon   = document.getElementById('pingResultIcon');
+      const msg    = document.getElementById('pingResultMsg');
+      banner.classList.remove('d-none', 'alert-success', 'alert-warning');
+      if (ev.alive) {
+        banner.classList.add('alert-success');
+        icon.className = 'bi bi-check-circle-fill me-2';
+        msg.textContent = `Host is reachable (${ev.latency_ms} ms latency)`;
+      } else {
+        banner.classList.add('alert-warning');
+        icon.className = 'bi bi-exclamation-triangle-fill me-2';
+        msg.textContent = 'Host did not respond to ping — scan aborted. Disable Host Alive Check to force-scan.';
+      }
+      return;
+    }
+
+    if (ev.type === 'mac_spoof') {
+      const banner = document.getElementById('macSpoofBanner');
+      banner.classList.remove('d-none', 'alert-info', 'alert-warning');
+      // A failure is a warning, not an error: the scan still runs, it just runs
+      // from the real MAC — and the operator has to know that before reading
+      // the results as anonymous.
+      banner.classList.add(ev.ok ? 'alert-info' : 'alert-warning');
+      document.getElementById('macSpoofMsg').textContent = ev.message;
+      return;
+    }
+
+    if (ev.type === 'progress') {
+      const pct = ev.pct || 0;
+      document.getElementById('scanProgressBar').style.width = pct + '%';
+      document.getElementById('progressLabel').textContent =
+        ev.scanned.toLocaleString() + ' / ' + ev.total.toLocaleString() + ' ports checked';
+      document.getElementById('progressPct').textContent = pct + '%';
+    }
+
+    if (ev.type === 'open_port') {
+      openCount++;
+      document.getElementById('openCountBadge').textContent = openCount + ' found';
+      document.getElementById('noPortsYet').hidden = true;
+      document.getElementById('liveTableWrapper').hidden = false;
+
+      const vuln = ev.vuln_count > 0
+        ? `<span class="badge badge-danger">${ev.vuln_count}</span>`
+        : '<span class="text-muted">0</span>';
+
+      const tr = document.createElement('tr');
+      tr.className = 'row-new';
+      tr.innerHTML =
+        `<td><span class="mono fw-semibold text-primary">${ev.port}</span></td>` +
+        `<td>${ev.service}</td>` +
+        `<td class="mono small text-secondary">${_esc(ev.banner) || '—'}</td>` +
+        `<td>${vuln}</td>` +
+        `<td class="text-muted small">${ev.elapsed}s</td>`;
+      document.getElementById('liveResultsBody').prepend(tr);
+
+      // Brief highlight animation
+      requestAnimationFrame(() => tr.classList.add('row-highlight-anim'));
+    }
+
+    if (ev.type === 'done') {
+      clearInterval(timerInterval);
+      es.close();
+      // The job is over, so the handle has done its work. Dropping it stops a
+      // refresh from replaying a finished scan the user has already seen.
+      ArgusTasks.forget('scan');
+      _setDone(ev.db_id, ev.open_count, ev.duration, ev.os_hint, ev);
+    }
+
+    if (ev.type === 'error') {
+      clearInterval(timerInterval);
+      es.close();
+      ArgusTasks.forget('scan');
+      _showError(ev.message);
+    }
+  };
+
+  es.onerror = () => {
+    clearInterval(timerInterval);
+    es.close();
+    if (!document.getElementById('doneActions').hidden) return; // already done
+    // The scan itself is unaffected — it runs server-side and is still
+    // recorded. Say so, and offer the way back rather than implying it is lost.
+    _showError(
+      'Lost connection to the server. The scan is still running in the ' +
+      'background — reload this page to reattach to it.'
+    );
+  };
+}
+
+/* ── Form submit -> start a scan ───────────────────────────────────── */
+document.getElementById('scanForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+
+  const target    = targetEl.value.trim();
+  const portRange = rangeEl.value.trim();
+  const formErr   = document.getElementById('formError');
+
+  if (!target) {
+    formErr.textContent = 'Target is required.';
+    formErr.classList.remove('d-none');
+    return;
+  }
+  formErr.classList.add('d-none');
+
+  // S7 P2 (#11): the POST is awaited *before* switching views. A rejected scan
+  // mode (403) or a bad port range (422) means no scan was ever started, and
+  // the old order — enter the live view, then discover the failure — showed
+  // that refusal on a progress screen for a scan that did not exist, with the
+  // form the user has to correct hidden behind it. The button reports the wait.
+  const btn = document.getElementById('scanBtn');
+  const btnHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<i class="bi bi-hourglass-split me-2"></i>Starting…';
+
+  const fd = new FormData(e.target);
+  let data;
+  try {
+    const resp = await fetch('/api/scan', { method: 'POST', body: fd });
+    data = await resp.json();
+    if (!resp.ok || data.error) {
+      throw new Error(data.error || 'Failed to start scan');
+    }
+  } catch (err) {
+    // Still on the form, which is the point — the mode that was refused is
+    // right there to switch off.
+    formErr.textContent = err.message;
+    formErr.classList.remove('d-none');
+    return;
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = btnHtml;
+  }
+
+  // Accepted: the scan is running server-side from here on, so a failure past
+  // this point belongs on the live view (it is a scan that broke, not a scan
+  // that was refused).
+  _enterScanView(target, portRange);
+  try {
+    attachToScan(data.task_id);
+  } catch (err) {
+    clearInterval(timerInterval);
+    _showError(err.message);
+  }
+});
+
+/* ── Reattach on load ──────────────────────────────────────────────── */
+/* A scan keeps running server-side after you navigate away. If this tab still
+   holds its id (sessionStorage), or the topbar pill sent us here with ?task=,
+   pick it back up instead of showing an empty form. */
+/* Deferred to DOMContentLoaded because app.js — which defines ArgusTasks — is
+   loaded AFTER this block by base.html (it must stay last; see the note there).
+   Running immediately would throw ReferenceError before app.js exists. */
+document.addEventListener('DOMContentLoaded', async function reattachScan() {
+  const taskId = ArgusTasks.resolve('scan');
+  if (!taskId) return;
+
+  let status;
+  try {
+    const res = await fetch(`/api/tasks/${taskId}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('gone');
+    status = await res.json();
+  } catch (_) {
+    // Unknown id: server restarted, or the task aged out of the registry.
+    // Drop the dead handle so it can't keep trying on every load.
+    ArgusTasks.forget('scan');
+    return;
+  }
+
+  const banner = document.getElementById('reattachBanner');
+  if (banner) {
+    document.getElementById('reattachMsg').textContent = status.done
+      ? 'Showing the result of a scan that finished while you were away.'
+      : 'Reattached to a scan already running in the background.';
+    banner.classList.remove('d-none');
+  }
+
+  // Port range comes back as "target:start-end"; recover the range part for
+  // the header without re-reading the form (which holds defaults, not this
+  // task's settings).
+  const portRange = (status.label || '').split(':').slice(1).join(':') || '—';
+  _enterScanView(status.target || taskId, portRange);
+  attachToScan(taskId);
+});
+
+function _setDone(dbId, openCount, duration, osHint, ev) {
+  ev = ev || {};
+  const bar = document.getElementById('scanProgressBar');
+  bar.style.width = '100%';
+  bar.classList.remove('progress-bar-striped', 'progress-bar-animated');
+
+  const badge = document.getElementById('statusBadge');
+  badge.textContent = 'Complete';
+  badge.className = 'badge badge-success';
+
+  document.getElementById('progressLabel').textContent =
+    'Scan complete — ' + (openCount || 0) + ' open port(s) in ' + duration + 's';
+  document.getElementById('progressPct').textContent = '100%';
+
+  const doneActions = document.getElementById('doneActions');
+  doneActions.hidden = false;
+  if (dbId) {
+    document.getElementById('historyBtn').href = `/scans?new=${dbId}`;
+  }
+
+  if (openCount === 0) {
+    // A SYN scan's "nothing open" is a different claim from a connect scan's:
+    // it also knows how many ports were *filtered*, so an all-filtered host
+    // reads as a firewall rather than as a bare, uninteresting result.
+    const nothing = ev.mode === 'syn' && ev.filtered_count
+      ? '<i class="bi bi-shield-slash text-warning" style="font-size:32px"></i>' +
+        `<p>No open ports — ${Number(ev.filtered_count)} filtered</p>`
+      : '<i class="bi bi-check-circle text-success" style="font-size:32px"></i>' +
+        '<p>No open ports found</p>';
+    document.getElementById('noPortsYet').innerHTML = nothing;
+    document.getElementById('noPortsYet').hidden = false;
+  }
+
+  // Filtered ports: the distinction a connect scan collapses. Shown only when
+  // there are any — a zero here is the ordinary case and would be noise.
+  if (ev.filtered_count) {
+    // Coerced to Number rather than run through _esc: these are port numbers,
+    // and _esc truncates at 60 chars, which would quietly cut a 20-port list in
+    // half. Number() is the stronger guarantee anyway — nothing that is not a
+    // number survives it.
+    const ports = (ev.filtered_sample || []).map(Number).filter(n => !isNaN(n));
+    const more = ev.filtered_count > ports.length
+      ? ` (+${ev.filtered_count - ports.length} more)` : '';
+    document.getElementById('filteredMsg').innerHTML =
+      `<span class="fw-semibold">${Number(ev.filtered_count)}</span> port(s) returned nothing at all — ` +
+      'likely dropped by a firewall rather than closed. ' +
+      (ports.length ? `<span class="mono small text-secondary d-block mt-1">${ports.join(', ')}${more}</span>` : '');
+    document.getElementById('filteredPanel').classList.remove('d-none');
+  }
+
+  // OS fingerprint panel
+  if (osHint) {
+    document.getElementById('osHintBadge').textContent = osHint;
+    document.getElementById('osFingerprintPanel').classList.remove('d-none');
+  }
+}
+
+function _showError(msg) {
+  const badge = document.getElementById('statusBadge');
+  badge.textContent = 'Error';
+  badge.className = 'badge badge-danger';
+
+  const bar = document.getElementById('scanProgressBar');
+  bar.style.background = 'var(--danger)';
+  bar.classList.remove('progress-bar-striped', 'progress-bar-animated');
+
+  const errEl = document.getElementById('scanErrorBanner');
+  document.getElementById('scanErrorMsg').textContent = msg;
+  errEl.classList.remove('d-none');
+
+  document.getElementById('doneActions').hidden = false;
+}
+
+function _esc(str) {
+  if (!str) return '';
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').slice(0, 60);
+}
+</script>
+{% endblock %}

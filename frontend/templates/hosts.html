@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Hosts{% endblock %}
+
+{#- S8 P4. One row per machine, aggregated across every scan in the project.
+
+    Server-rendered and complete, like /projects and unlike /scans: an operator
+    has tens of hosts where they have hundreds of scans, so there is nothing to
+    paginate, and the page that answers "what is on this engagement" should not
+    depend on a second request succeeding. Sorting and filtering run over the
+    rows already in the page (app.js `initSortableTable`), so with JS off the
+    page still lists every host — it just stops re-ordering them.
+
+    Every count on a row describes the host's MOST RECENT scan, not the union
+    of its history. A port closed last week must stop being listed as open, and
+    "times scanned" is the only column that spans all of it. -#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Hosts</h1>
+    <p class="page-subtitle">
+      Every machine
+      {% if scoped_project %}in {{ scoped_project.name }}{% else %}you have scanned{% endif %},
+      once each. Ports and findings are as of the host's latest scan.
+    </p>
+  </div>
+  <a class="btn btn-primary" href="/scan">
+    <i class="bi bi-radar me-1" aria-hidden="true"></i>New Scan
+  </a>
+</div>
+
+{% if hosts %}
+<div class="toolbar" id="hostsToolbar">
+  {#- Server-rendered counts, so the numbers are right before any JS runs;
+      app.js only hides rows. `bucket` rather than `status`: a host has no
+      status of its own, it has a finding count that puts it in one of these
+      two groups. -#}
+  <div class="seg" role="group" aria-label="Filter hosts">
+    <button type="button" class="{% if active_filter == 'all' %}active{% endif %}" data-bucket="all">
+      All <span class="count">{{ counts.all }}</span>
+    </button>
+    <button type="button" class="{% if active_filter == 'findings' %}active{% endif %}" data-bucket="findings">
+      Has findings <span class="count">{{ counts.findings }}</span>
+    </button>
+    <button type="button" class="{% if active_filter == 'clean' %}active{% endif %}" data-bucket="clean">
+      Clean <span class="count">{{ counts.clean }}</span>
+    </button>
+  </div>
+
+  <label class="filter-box">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <span class="visually-hidden">Filter hosts by address or vendor</span>
+    <input type="search" id="hostFilter" autocomplete="off"
+           value="{{ query }}" placeholder="Filter by address or vendor…" />
+  </label>
+</div>
+
+<div class="table-wrap">
+  <table class="projects-table hosts-table" id="hostsTable">
+    <thead>
+      <tr>
+        <th><button type="button" class="th-sort" data-sort="host" data-type="text">
+          Host <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th class="num"><button type="button" class="th-sort" data-sort="risk" data-type="num">
+          Risk <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th class="num"><button type="button" class="th-sort" data-sort="findings" data-type="num">
+          Findings <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th class="num"><button type="button" class="th-sort" data-sort="ports" data-type="num">
+          Ports <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th>Trend</th>
+        <th class="num"><button type="button" class="th-sort" data-sort="scans" data-type="num">
+          Scans <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+        <th class="is-sorted" data-default-sort="desc">
+          <button type="button" class="th-sort" data-sort="seen" data-type="text">
+          Last seen <i class="bi bi-chevron-expand sort-icon" aria-hidden="true"></i></button></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for h in hosts %}
+      {#- Sort keys ride as data-* attributes because the visible cells are
+          formatted for reading: "Aug 09, 2026 18:12" sorts alphabetically into
+          nonsense, which is exactly the bug S7 P2 #5 fixed on the scans page.
+          The raw ISO timestamp sorts correctly as a string. -#}
+      <tr data-bucket="{{ 'clean' if h.is_clean else 'findings' }}"
+          data-host="{{ h.host | lower }}"
+          data-vendor="{{ (h.vendor or '') | lower }}"
+          data-risk="{{ h.risk_score }}"
+          data-findings="{{ h.finding_count }}"
+          data-ports="{{ h.port_count }}"
+          data-scans="{{ h.scan_count }}"
+          data-seen="{{ h.last_seen or '' }}"
+          {#- A server-side `filter=` hides rows here, in the markup, so the
+              page arrives already filtered rather than painting every host and
+              removing some after load. app.js starts from the same active
+              segment, so the two never disagree about what is showing. -#}
+          {% if (active_filter == 'clean' and not h.is_clean)
+             or (active_filter == 'findings' and h.is_clean) %}class="d-none"{% endif %}>
+        <td>
+          <div class="p-name">
+            <span class="risk-dot risk-{{ h.risk_class }}" aria-hidden="true"></span>
+            <span>
+              <a href="/hosts/{{ h.host | urlencode }}">{{ h.host }}</a>
+              {#- Vendor is discovery enrichment and is shown only when the
+                  device table actually knows this address. Absent means "not
+                  known", which is why there is no fallback text here — a dash
+                  would read as "known to be nothing". -#}
+              {% if h.vendor %}<span class="p-client">{{ h.vendor }}</span>{% endif %}
+            </span>
+          </div>
+        </td>
+        {#- Score from `risk.host_risk`; the tooltip is its breakdown, so the
+            number is never unexplained. -#}
+        <td class="num"><span class="pill pill-risk-{{ h.risk_class }}"
+              title="{% for r in h.risk_breakdown %}+{{ r.points }} {{ r.reason }}{% if not loop.last %}&#10;{% endif %}{% else %}Nothing open, nothing found{% endfor %}">
+          {{ h.risk_label }} <span class="mono">{{ h.risk_score }}</span></span></td>
+        <td class="num {% if not h.finding_count %}zero{% endif %}">
+          {{ h.finding_count }}{% if h.confirmed_count %}<span class="confirmed-of">{{ h.confirmed_count }} confirmed</span>{% endif %}
+        </td>
+        <td class="num {% if not h.port_count %}zero{% endif %}">{{ h.port_count }}</td>
+        {#- Inline SVG, no chart library — Chart.js was removed in S7 P5 and
+            does not come back. A single-scan host draws nothing at all rather
+            than a flat line, because one point is not a trend. -#}
+        <td class="trend-cell">
+          {% if h.spark %}
+          <svg class="spark spark-{{ h.risk_class }}" viewBox="0 0 64 18"
+               role="img" aria-label="{{ h.scan_count }} scans, {{ h.finding_count }} findings at the latest">
+            <polyline points="{{ h.spark }}" fill="none" stroke="currentColor"
+                      stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" />
+          </svg>
+          {% else %}
+          <span class="spark-none" title="Scanned once — no trend yet">—</span>
+          {% endif %}
+        </td>
+        <td class="num">{{ h.scan_count }}</td>
+        <td class="when">{{ h.last_seen | dt }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{#- Shown by app.js when the filter matches nothing. An empty table with no
+    explanation reads as "you have no hosts", which would be false. -#}
+<p class="filter-empty d-none" id="hostsFilterEmpty">
+  No host matches that filter.
+</p>
+
+{% else %}
+{#- Empty state. Names the project when one is selected, because "no hosts yet"
+    on a filtered page is a claim about the database that is not true — the
+    hosts may simply be in another engagement. -#}
+<div class="surface empty-state">
+  <div class="empty-state-icon"><i class="bi bi-hdd-network" aria-hidden="true"></i></div>
+  <h3 class="empty-state-title">
+    {% if scoped_project %}No hosts in {{ scoped_project.name }}{% else %}No hosts yet{% endif %}
+  </h3>
+  <p class="empty-state-body">
+    A host appears here once it has been scanned. This page reads the same scans
+    as the history, grouped by machine rather than by run, so you can see what is
+    open on one address and whether it has changed.
+    {% if scoped_project %}
+    Scans in other projects are not counted here — switch projects to see them.
+    {% endif %}
+  </p>
+  <a class="btn btn-primary btn-sm" href="/scan">
+    <i class="bi bi-radar me-1" aria-hidden="true"></i>Run a scan
+  </a>
+</div>
+{% endif %}
+{% endblock %}

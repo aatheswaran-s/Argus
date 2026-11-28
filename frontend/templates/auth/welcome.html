@@ -1,0 +1,26 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Your history is protected{% endblock %}
+
+{% block card %}
+  <h1 class="auth-title">Your history is protected</h1>
+  <p class="auth-sub">Everything already on this machine now belongs to this account.</p>
+
+  {#- Real counts rather than a generic success message: the operator's entire
+      scan history just changed hands, and they should see exactly what moved. -#}
+  <div class="auth-alert auth-alert-success" role="status">
+    <p>
+      <strong>
+        {%- for table, n in counts -%}
+          {{ n }} {{ table if n != 1 else table.rstrip('s') }}
+          {%- if not loop.last %}{{ ", " if loop.revindex0 > 1 else " and " }}{% endif %}
+        {%- endfor -%}
+      </strong>
+      {{ "were" if counts | length > 1 or counts[0][1] != 1 else "was" }}
+      encrypted under your password.
+    </p>
+    <p>They are readable by this account only. Accounts created later will not
+       see them.</p>
+  </div>
+
+  <a class="auth-btn auth-btn-link" href="/">Go to dashboard</a>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Create your account{% endblock %}
+
+{% block card %}
+  <h1 class="auth-title">Create your account</h1>
+  <p class="auth-sub">This account will own the scan history already on this machine.</p>
+
+  {#- Not boilerplate. This is the only moment the no-recovery property can be
+      stated before it matters, and after this screen it is too late. -#}
+  <div class="auth-alert auth-alert-danger" role="alert">
+    <p><strong>There is no password recovery.</strong></p>
+    <p>Your scans are encrypted with this password. Forget it and the data is
+       gone — no reset, no backdoor. That is what encryption means.</p>
+  </div>
+
+  {% if error %}
+    <div class="auth-alert auth-alert-danger" role="alert">
+      <p>{{ error }}</p>
+    </div>
+  {% endif %}
+
+  <form method="post" action="/setup" novalidate>
+    <div class="auth-field">
+      <label for="username">Username</label>
+      <input class="auth-input auth-input-mono" id="username" name="username"
+             value="{{ username or '' }}" autocomplete="username"
+             autocapitalize="none" spellcheck="false" autofocus required />
+    </div>
+    <div class="auth-field">
+      <label for="password">Password</label>
+      <input class="auth-input" id="password" name="password" type="password"
+             autocomplete="new-password" required />
+      <p class="auth-meter-label">At least {{ min_len }} characters.</p>
+    </div>
+    <div class="auth-field">
+      <label for="confirm">Confirm password</label>
+      <input class="auth-input" id="confirm" name="confirm" type="password"
+             autocomplete="new-password" required />
+    </div>
+    <button class="auth-btn" type="submit">Create account</button>
+  </form>
+
+  <p class="auth-hint">Headless? Use <code>argus user add</code> instead.</p>
+{% endblock %}

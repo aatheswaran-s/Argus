@@ -1,0 +1,307 @@
+/* ── Graph styles ─────────────────────────────────────────────────────
+   Inlined into graph.js at build time (see vite.config.js), so there is one
+   artifact to script-tag and no second <link> to forget.
+
+   Theme: these read the same CSS custom properties app.css defines, so the
+   graph follows the light/dark toggle without JS. That is a real improvement
+   over the Cytoscape path, which paints to a canvas and therefore had to be
+   handed colours explicitly and re-painted on every theme change.          */
+
+.argus-graph-root {
+  position: absolute;
+  inset: 0;
+}
+
+.argus-flow {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+}
+
+/* The dot grid is a depth cue, not decoration — it makes pan and zoom legible
+   on an otherwise empty canvas. Kept faint enough not to compete with glyphs.
+
+   S4 P4: this used to read `--border`, which the user reported as "literally
+   opaque" in dark mode. The original diagnosis — that `--border` is a light
+   grey dark mode never overrides — was wrong; it IS overridden (#2A3441), and
+   a Playwright probe confirmed the dots resolved to it correctly.
+
+   The actual problem is that one shared token at one shared opacity does not
+   buy the same weight on both grounds. Measured at opacity .5 over
+   --bg-surface: light 1.105:1, dark 1.151:1 — ~40% more contrast above 1.0 in
+   dark, and the ratio understates it, because small luminance increments are
+   easier to resolve against a dark ground. --border is sized for a 1px divider
+   against a card, not a texture tiled across a whole canvas, so the grid now
+   has its own token tuned per theme. */
+.argus-flow .react-flow__background path,
+.argus-flow .react-flow__background circle {
+  fill: var(--graph-dot, #e2e8f0);
+  opacity: .5;
+}
+
+/* ── The node ───────────────────────────────────────────────────────────
+   No background, no border, no border-radius. The glyph IS the node — see
+   DeviceNode.jsx and tests/audit_node_glyphs.py. Do not add a surface here. */
+.argus-node {
+  position: relative;
+  background: none;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: opacity .25s ease;
+
+  /* The glyph strokes with `currentColor` (see DeviceNode), so this is the
+     node's colour channel. The BASE is the offline token, and DeviceNode sets
+     an inline risk colour on live nodes only — so "offline" is the fallback
+     state rather than a thing that has to be applied, and a node can never end
+     up stroked in a stale risk colour it is no longer entitled to.
+
+     `--graph-offline` is a token, not a literal, because offline is defined as
+     *faded toward the page background*: pale on light, dark on dark. A fixed
+     grey would make offline the highest-contrast mark on the light theme.
+     See UI_GUIDELINES §2.1. Tokens used here must exist in app.css — one that
+     does not resolves to its fallback silently. */
+  color: var(--graph-offline, #C2CBD6);
+}
+
+.argus-node__glyph {
+  display: block;
+  line-height: 0;
+  /* Hover lifts the glyph; the transform is on the glyph rather than the node
+     box so React Flow's own positioning transform is left alone. */
+  transition: transform .16s ease, filter .16s ease;
+}
+.argus-node__glyph svg { display: block; }
+
+/* ── Online: the map has to read as live, not as a screenshot ───────────
+   Four cues separate live from offline, and they are deliberately redundant:
+   colour (here), stroke weight and dash pattern (both in the SVG, see
+   icons.js), and this glow. Weight and dash are background-independent, so if
+   the colour half ever regressed the two states would still be tellable apart.
+
+   The pulse is slow on purpose — 3.4s reads as breathing, anything faster
+   reads as an alert. It is the single biggest contributor to the map feeling
+   alive, which was the user's "looks like a dynamic image" complaint.
+
+   The glow is drawn in `currentColor`, so it is the node's own risk colour and
+   needs no second token. It stays SMALL relative to the node box on purpose:
+   the glyph occupies the inner 24 of 40 units (0.6r), and a 3px glow on a 40px
+   node reaches ~0.75r — comfortably inside the box. That matters because
+   audit_node_glyphs.py sweeps the margin from 1.10r outward for exactly this
+   kind of halo. A glow that escaped the box would be the forbidden shape; one
+   that stays on the glyph's own ink is not.
+
+   Radii are tokens, and light mode gets smaller ones (S7 P4 #8). A glow is
+   a contrast effect, so the same radius is not the same intensity on both
+   grounds: a saturated node against a near-white page spreads much further
+   than the identical node on #0F141A, which is why the light map read as harsh
+   while dark looked right. Dark keeps the original 1.5/3.5/5; light drops to
+   1/2/3. Both stay well inside the node box, so the audit_node_glyphs halo
+   sweep from 1.10r outward is unaffected. Declared in app.css with the other
+   graph tokens — graph.css is inlined into the bundle and can only read from
+   there.
+
+   S7 P8: a stray comment-close used to sit above the "Radii" paragraph, and it
+   ended this comment nine lines early — everything from "Radii" to "there."
+   was then parsed as CSS and minified into the SHIPPED BUNDLE as a garbage
+   selector. An apostrophe in that text (the possessive after
+   audit_node_glyphs) opened an unterminated string on top of it, which is why
+   esbuild also reported "Unexpected 0%" against the argusBreathe block below.
+   The keyframes still survived, because the parser recovered at the stray
+   close — so nothing looked wrong on screen, which is exactly how it went
+   unnoticed for a whole phase.
+
+   Two rules learned the hard way, for anyone editing these long comments:
+   never write the close-comment sequence inside one (CSS comments do not
+   nest, so quoting it ends the block — this paragraph originally did that
+   twice), and keep apostrophes out, since a lone one starts a string that
+   swallows whatever follows. Markdown bold markers were dropped for the same
+   reason they never belonged: this is a CSS comment, not a doc. */
+@keyframes argusBreathe {
+  0%, 100% { filter: drop-shadow(0 0 var(--glow-min, 1.5px) currentColor); }
+  50%      { filter: drop-shadow(0 0 var(--glow-max, 3.5px) currentColor); }
+}
+.argus-node--live .argus-node__glyph {
+  animation: argusBreathe 3.4s ease-in-out infinite;
+}
+
+/* Hover: lift and intensify. ~160ms — fast enough to feel attached to the
+   pointer, slow enough not to flicker when crossing a dense map. */
+.argus-node:hover .argus-node__glyph {
+  transform: translateY(-3px);
+}
+.argus-node--live:hover .argus-node__glyph {
+  animation: none;
+  filter: drop-shadow(0 0 var(--glow-hover, 5px) currentColor);
+}
+
+/* Selection brackets draw in rather than snapping on. Each of the four
+   brackets is an 18-unit sub-path, so one dash of 18 covers exactly one
+   bracket and the offset animates it on. Kept to .22s: this is feedback for a
+   click the user just made, not an entrance. */
+@keyframes argusSelIn {
+  from { stroke-dashoffset: 18; }
+  to   { stroke-dashoffset: 0; }
+}
+.argus-node__glyph .argus-sel {
+  stroke-dasharray: 18;
+  animation: argusSelIn .22s ease-out;
+}
+
+/* Dense maps stop breathing.
+   **Not a performance fix, despite where it came from.** The phase spec said
+   to gate the pulse if it cost frames at 100+ nodes; it was measured at 40,
+   150 and 500 nodes and cost nothing — 61fps with the animation running and
+   61fps with it off, because an animated drop-shadow composites on the GPU.
+   Do not cite this rule as a frame-rate optimisation; that claim is false.
+
+   It stays for the reason the measurement did not cover: 400+ glyphs pulsing
+   at once is visually noisy, and on a map that dense the per-node liveness cue
+   is unreadable anyway — the thing you are reading at 500 nodes is the shape
+   of the whole map. Gated on the same tier as DENSE_EDGE_MIN so a map either
+   reads as "dense" for both purposes or for neither. It is also cheap
+   insurance on weaker GPUs than the one this was measured on. */
+.argus-flow--dense .argus-node--live .argus-node__glyph { animation: none; }
+
+/* Users who have asked the OS for less motion get the four cues minus the one
+   that moves. Colour, weight and dash still carry the state. */
+@media (prefers-reduced-motion: reduce) {
+  .argus-node--live .argus-node__glyph,
+  .argus-node__glyph .argus-sel,
+  .argus-node--just-added,
+  .argus-node--just-resolved .argus-node__glyph { animation: none; }
+  .argus-node__glyph { transition: none; }
+}
+
+.argus-node__label {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 3px;
+  font-size: 9px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  color: var(--text-primary, #1e293b);
+  /* The halo is what keeps a label readable where it crosses an edge or
+     another glyph. `--bg-app` is the page background the graph sits on, and it
+     is overridden in app.css's dark block — so the halo follows the theme
+     instead of smearing white text on a dark canvas, which is exactly the
+     failure the Cytoscape path needed THEME_CANVAS to work around.
+     Tokens used here must exist in app.css: a token that does not resolves to
+     its fallback silently and reads to the next person as real. */
+  text-shadow:
+     0 0 3px var(--bg-app, #F5F7FA), 0 0 3px var(--bg-app, #F5F7FA),
+     0 0 3px var(--bg-app, #F5F7FA), 0 0 3px var(--bg-app, #F5F7FA);
+}
+
+/* Quiet / stale: heard once, silent since (passive.QUIET_WINDOW), or absent
+   from the latest snapshot. Dims — never removes. A passive sensor can only
+   observe silence, not absence.
+
+   S4 P4 raised this from .35 to .55. Offline no longer rests on one weak
+   opacity step: it now also strokes in `--graph-offline`, drops to 1.4 weight,
+   goes dashed, and loses the pulse. With four cues doing the work the node can
+   afford to stay legible — at .35 an offline device was hard to identify at
+   all, which is the opposite of useful when the whole question is *which*
+   device went quiet.
+
+   Kept clearly above `--dim` below: these are different states and must not
+   collapse into each other. Offline = "we cannot confirm this host". Dim =
+   "you filtered this out". A user can have both at once. */
+.argus-node--stale { opacity: .55; }
+
+/* Search filter. 0.12 is low enough to read as excluded but high enough that
+   the map keeps its shape, so the user can see what was filtered out. */
+.argus-node--dim { opacity: .12; }
+/* Both at once: the filter is the stronger statement, so it wins. Stated
+   rather than left to source order, which is what the two classes landing in
+   either order in the class list would otherwise depend on. */
+.argus-node--stale.argus-node--dim { opacity: .12; }
+
+.argus-node--just-added { animation: argusNodeIn .6s ease-out; }
+@keyframes argusNodeIn {
+  from { opacity: 0; transform: scale(.6); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* A newly resolved identity — `?` becoming a real name. Flashed, because a
+   label changing in place is otherwise invisible.
+
+   S7 P8: this flashed a hardcoded #2563EB, the only live hardcode left in this
+   file — every other hex here is a fallback on a `var()` that resolves. It now
+   reads `--primary`, which fixes two things. A brand-colour change no longer
+   leaves this one keyframe flashing the old blue. And the flash finally follows
+   the theme: `--primary` is deliberately split (#2563EB light → #5B93F5 dark)
+   because app.css measured the light blue at 3.3:1 against the dark surface and
+   lifted it to 5.7:1. This effect is a glow on a dark canvas, so it was sitting
+   at exactly the value the palette already calls too low-contrast to read.
+   Light mode is unchanged — `--primary` is #2563EB there, so the fix is a
+   no-op on the theme the colour was originally picked against.
+
+   Not `--primary-solid`, which is pinned to #2563EB in both themes: that one
+   exists for filled buttons carrying white text, where the darker blue is the
+   correct ground. Nothing here carries text. */
+.argus-node--just-resolved .argus-node__glyph { animation: argusResolve 2.5s ease-out; }
+@keyframes argusResolve {
+  0%, 100% { filter: none; }
+  15%      { filter: drop-shadow(0 0 6px var(--primary)); }
+  60%      { filter: drop-shadow(0 0 3px var(--primary)); }
+}
+
+/* Connection handles exist so React Flow can route edges, but must not paint —
+   a visible dot would be a shape on the node. */
+.argus-handle {
+  opacity: 0;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  border: none;
+  background: transparent;
+}
+
+/* React Flow's own selection outline is a box around the node — exactly the
+   shape Session 1 Phase E stripped. Selection is shown by the corner brackets
+   composited into the glyph instead (see icons.js SELECTED_BADGE). */
+.argus-flow .react-flow__node.selected,
+.argus-flow .react-flow__node:focus,
+.argus-flow .react-flow__node:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.argus-flow .react-flow__attribution {
+  background: transparent;
+  font-size: 9px;
+  opacity: .45;
+}
+.argus-flow .react-flow__attribution a { color: var(--text-muted, #64748b); }
+
+/* ── Zoom / fit controls (S4 P4) ────────────────────────────────────────
+   React Flow ships these with a hardcoded white background and a near-black
+   icon fill. That is invisible against the light theme's card and, worse, a
+   glaring white block in the bottom-left corner of the dark one — which is
+   how it looked on the first render of this phase. Re-tokenised so it follows
+   the theme like everything else on the page. */
+.argus-flow .react-flow__controls {
+  box-shadow: var(--sh-md, 0 2px 8px rgba(16, 24, 40, .08));
+  border-radius: var(--r-md, 8px);
+  overflow: hidden;
+}
+.argus-flow .react-flow__controls-button {
+  background: var(--bg-surface, #fff);
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  fill: var(--text-secondary, #64748b);
+  width: 24px;
+  height: 24px;
+}
+.argus-flow .react-flow__controls-button:last-child { border-bottom: none; }
+.argus-flow .react-flow__controls-button:hover {
+  background: var(--bg-subtle, #f8fafc);
+  fill: var(--text-primary, #1e293b);
+}

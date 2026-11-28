@@ -1,0 +1,49 @@
+{#- Shell for the four auth screens (S7 1.75).
+
+     Deliberately NOT extending base.html: that template renders the sidebar,
+     topbar and the scan-status poller, all of which assume a signed-in
+     operator. Inheriting it would put chrome around a page whose entire purpose
+     is that you are not signed in yet — and would fire authenticated polls from
+     an unauthenticated page.
+
+     The theme still comes from the same server-side cookie, so the login screen
+     paints in the operator's chosen palette with no flash. -#}
+<!DOCTYPE html>
+<html lang="en"
+      data-theme="{{ theme }}"
+      data-bs-theme="{{ 'dark' if theme == 'dark' else 'light' }}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}Sign in{% endblock %} — Argus</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='css/app.css') }}?v={{ asset_version }}" />
+  <script>
+    // Same one-time migration off the removed "System" theme as base.html
+    // (S7 P4 #7) — the login screen can be the first page an operator with a
+    // stale cookie loads, and it must not flash the wrong palette either.
+    (function () {
+      if (!/(?:^|;\s*)argus_theme=system(?:;|$)/.test(document.cookie)) return;
+      var dark  = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = dark ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.setAttribute('data-bs-theme', theme);
+      document.cookie =
+        'argus_theme=' + theme + ';path=/;max-age=31536000;samesite=lax';
+    })();
+  </script>
+</head>
+<body class="auth-body">
+  <main class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="auth-brand-mark">A</div>
+        <div>
+          <div class="auth-brand-name">Argus</div>
+          <div class="auth-brand-sub">Network scanner</div>
+        </div>
+      </div>
+      {% block card %}{% endblock %}
+    </div>
+  </main>
+</body>
+</html>

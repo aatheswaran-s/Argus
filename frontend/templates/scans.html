@@ -1,0 +1,447 @@
+{% extends "base.html" %}
+{% block title %}Scans{% endblock %}
+
+{% block head %}
+<!-- Tabulator (self-hosted — the dashboard must work with no internet) -->
+<link rel="stylesheet" href="{{ url_for('static', path='vendor/tabulator/tabulator.min.css') }}" />
+<link rel="stylesheet" href="{{ url_for('static', path='vendor/tabulator/tabulator_bootstrap5.min.css') }}" />
+{% endblock %}
+
+{% block toasts %}
+{% if new_id %}
+<div class="toast align-items-center text-bg-success border-0" role="alert" data-bs-autohide="true" data-bs-delay="4000">
+  <div class="d-flex">
+    <div class="toast-body"><i class="bi bi-check-circle-fill me-2"></i>Scan #{{ new_id }} completed and saved.</div>
+    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+  </div>
+</div>
+{% endif %}
+{% if deleted %}
+<div class="toast align-items-center text-bg-secondary border-0" role="alert" data-bs-autohide="true" data-bs-delay="3000">
+  <div class="d-flex">
+    <div class="toast-body"><i class="bi bi-trash me-2"></i>Scan deleted.</div>
+    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Scans</h1>
+    <p class="page-subtitle" id="scansSubtitle">Loading…</p>
+  </div>
+  {#- S7 P5 (#6): the page-level Export button is GONE. It called
+      `table.download()`, which serialises the table widget's current rows —
+      so it exported the *list of scans* (target, port range, counts) and never
+      a scan's results. An operator clicking Export on a history page wants the
+      findings. Export now lives on each row, where it acts on the scan you
+      pointed at; see the actions column below. -#}
+  <a href="/scan" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>New Scan</a>
+</div>
+
+<!-- Filter toolbar -->
+<div class="surface mb-4 p-3">
+  <div class="filter-toolbar">
+    <div class="input-group filter-search">
+      <span class="input-group-text"><i class="bi bi-search"></i></span>
+      <input type="text" class="form-control" id="globalSearch"
+             placeholder="Search target, port range, date…"
+             value="{{ query | default('') }}" />
+    </div>
+
+    <select class="form-select filter-select" id="riskFilter">
+      <option value="">All risk levels</option>
+      <option value="clean">Clean (0 vulns)</option>
+      <option value="low">Low (1–2 vulns)</option>
+      <option value="medium">Medium (3–5 vulns)</option>
+      <option value="high">High (6+ vulns)</option>
+    </select>
+
+    <select class="form-select filter-select" id="portsFilter">
+      <option value="">Any open ports</option>
+      <option value="none">No open ports</option>
+      <option value="some">Has open ports</option>
+      <option value="many">10 or more</option>
+    </select>
+
+    <select class="form-select filter-select" id="rangeFilter">
+      <option value="">Any port range</option>
+      <option value="common">Common (1–1024)</option>
+      <option value="full">Full (1–65535)</option>
+      <option value="custom">Custom range</option>
+    </select>
+
+    <select class="form-select filter-select" id="dateFilter">
+      <option value="">Any time</option>
+      <option value="24h">Last 24 hours</option>
+      <option value="7d">Last 7 days</option>
+      <option value="30d">Last 30 days</option>
+    </select>
+
+    <button class="btn btn-ghost btn-sm" id="clearFilters">
+      <i class="bi bi-x-circle me-1"></i>Clear
+    </button>
+
+    <span class="filter-count" id="filterCount" hidden></span>
+  </div>
+</div>
+
+<!-- Tabulator table -->
+<div class="surface">
+  <div id="scansTable"></div>
+  <div id="tableEmpty" class="table-empty" hidden>
+    <i class="bi bi-inbox"></i>
+    <p>No scans match your filters. <a href="#" id="clearFiltersLink">Clear filters</a>.</p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', path='vendor/tabulator/tabulator.min.js') }}"></script>
+<script>
+const NEW_ID  = {{ new_id | default(0) }};
+
+// Local copy, not shared via app.js: app.js is an IIFE loaded after this
+// block and exports nothing generic (only window.ArgusTheme/ArgusTasks, both
+// stateful). Escapes both the & < > and the quote chars, so the same output
+// is safe whether it lands in a text node or inside an attribute.
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/* ── Toast init ────────────────────────────────────────────────── */
+document.querySelectorAll('.toast').forEach(el => bootstrap.Toast.getOrCreateInstance(el).show());
+
+/* ── Timestamps ────────────────────────────────────────────────────
+   `scanned_at` is served by the API as the best available local wall-clock
+   time for the scan (start_time, falling back to created_at). Rows written
+   before created_at was stored explicitly hold a UTC value, which is why the
+   backend prefers start_time — see backend/api/scans.py.                     */
+function scanDate(d) {
+  const raw = d.scanned_at || d.start_time || d.created_at;
+  if (!raw) return null;
+  const dt = new Date(raw);
+  return isNaN(dt.getTime()) ? null : dt;
+}
+
+function fmtDate(cell) {
+  const dt = scanDate(cell.getRow().getData());
+  if (!dt) return '—';
+  return dt.toLocaleString(undefined, {
+    year: 'numeric', month: 'short', day: 'numeric',
+    hour: '2-digit', minute: '2-digit'
+  });
+}
+
+function fmtDur(cell) {
+  const s = cell.getValue();
+  if (s == null) return '—';
+  return s < 60 ? s.toFixed(1) + 's' : Math.floor(s / 60) + 'm ' + (s % 60 | 0) + 's';
+}
+
+function fmtOpen(cell) {
+  const n = cell.getValue() || 0;
+  return n > 0
+    ? `<span class="badge badge-success">${n}</span>`
+    : `<span class="text-muted">0</span>`;
+}
+
+function fmtVuln(cell) {
+  const n = cell.getValue() || 0;
+  if (n === 0) return `<span class="text-muted">0</span>`;
+  const cls = n <= 2 ? 'badge-warning' : n <= 5 ? 'badge-high' : 'badge-danger';
+  return `<span class="badge ${cls}">${n}</span>`;
+}
+
+function riskOf(data) {
+  const vc = data.vuln_count || 0;
+  if (vc === 0) return 'clean';
+  if (vc <= 2)  return 'low';
+  if (vc <= 5)  return 'medium';
+  return 'high';
+}
+
+/* S7 P5 (#6): export per ROW, not per page.
+   The menu is the shared `.export-menu` component from app.css/app.js — the
+   same markup Scan Detail and the discovery toolbar mount — so a format added
+   once appears everywhere it applies. Each entry is a plain link to
+   /scans/{id}/export/{fmt}, which reads the scan from the DATABASE; the file
+   is therefore the scan itself and does not change with the table's current
+   sort, filter or page.
+
+   `esc` is applied to the target because it is remote-influenced text (a
+   hostname resolved from the network) being interpolated into markup. */
+function fmtActions(cell) {
+  const d = cell.getRow().getData();
+  const id = d.id;
+  const label = esc(d.target || `scan #${id}`);
+  return `
+    <div class="action-group">
+      <a href="/reports/${id}" class="btn-icon" title="View report">
+        <i class="bi bi-file-text"></i>
+      </a>
+      <a href="/scans/${id}" class="btn-icon" title="View detail">
+        <i class="bi bi-eye"></i>
+      </a>
+      <span class="export-menu">
+        <button class="btn-icon" type="button" data-export-toggle
+                aria-haspopup="true" aria-expanded="false"
+                title="Export this scan">
+          <i class="bi bi-download"></i>
+        </button>
+        <div class="export-menu-panel" hidden>
+          <div class="export-menu-head">
+            <span class="export-menu-title">Export ${label}</span>
+          </div>
+          <a class="export-item" href="/scans/${id}/export/csv">
+            <i class="bi bi-filetype-csv"></i>
+            <span><span class="export-item-name">CSV</span>
+              <span class="export-item-hint">Open ports, spreadsheet-ready</span></span>
+          </a>
+          <a class="export-item" href="/scans/${id}/export/json">
+            <i class="bi bi-filetype-json"></i>
+            <span><span class="export-item-name">JSON</span>
+              <span class="export-item-hint">Every field, machine-readable</span></span>
+          </a>
+          <a class="export-item" href="/scans/${id}/export/md">
+            <i class="bi bi-file-text"></i>
+            <span><span class="export-item-name">Markdown</span>
+              <span class="export-item-hint">Obsidian, Dradis, Sysreptor</span></span>
+          </a>
+          <a class="export-item" href="/reports/${id}">
+            <i class="bi bi-printer"></i>
+            <span><span class="export-item-name">PDF report</span>
+              <span class="export-item-hint">Opens the printable report</span></span>
+          </a>
+        </div>
+      </span>
+      <button class="btn-icon btn-icon-danger" title="Delete"
+              onclick="confirmDelete(${id}, event)">
+        <i class="bi bi-trash"></i>
+      </button>
+    </div>`;
+}
+
+/* ── Tabulator ─────────────────────────────────────────────────────
+   Columns use minWidth (not fixed width) so `fitColumns` can grow them into
+   the available space. Fixed widths were truncating the headers themselves
+   ("PORT RAN…"), which made the table unreadable on a wide screen.          */
+const table = new Tabulator('#scansTable', {
+  ajaxURL: '/api/scans/data',
+  layout: 'fitColumns',
+  responsiveLayout: 'collapse',
+  pagination: true,
+  paginationSize: 20,
+  paginationSizeSelector: [10, 20, 50, 100],
+  movableColumns: false,
+  // The API already returns newest-first; sorting on `id` keeps that order
+  // stable and total (see get_all_scans_with_vuln_count in database/db.py).
+  initialSort: [{ column: 'id', dir: 'desc' }],
+  rowFormatter(row) {
+    if (NEW_ID && row.getData().id === NEW_ID) {
+      row.getElement().classList.add('row-highlight');
+    }
+  },
+  columns: [
+    { title: '#', field: 'id', width: 72, hozAlign: 'right', sorter: 'number',
+      formatter: cell => `<span class="text-muted small">${cell.getValue()}</span>` },
+
+    { title: 'Target', field: 'target', minWidth: 150, widthGrow: 2,
+      formatter: cell => `<span class="mono fw-medium">${esc(cell.getValue())}</span>` },
+
+    { title: 'Port Range', field: 'start_port', minWidth: 130, widthGrow: 1,
+      sorter: 'number',
+      formatter: cell => {
+        const d = cell.getRow().getData();
+        return `<span class="text-secondary mono">${d.start_port}–${d.end_port}</span>`;
+      } },
+
+    { title: 'Open', field: 'open_count', minWidth: 90, hozAlign: 'center',
+      sorter: 'number', formatter: fmtOpen },
+
+    { title: 'Vulns', field: 'vuln_count', minWidth: 90, hozAlign: 'center',
+      sorter: 'number', formatter: fmtVuln },
+
+    // S7 P2 (#5): `field` must be unique per column — Tabulator keys a column
+    // by it, so two columns sharing one field make the second unaddressable
+    // (it cannot be sorted or filtered independently, and `getColumn(field)`
+    // returns the first). Risk is *derived* from vuln_count rather than being
+    // a stored field, so it declares no field at all and sorts through the
+    // row data via `riskOf` — the same function that paints the badge, so the
+    // order can never disagree with what is on screen.
+    { title: 'Risk', minWidth: 110, hozAlign: 'center',
+      sorter: (a, b, aRow, bRow) =>
+        (aRow.getData().vuln_count || 0) - (bRow.getData().vuln_count || 0),
+      formatter: cell => {
+        const r = riskOf(cell.getRow().getData());
+        const cls = { clean: 'badge-success', low: 'badge-warning',
+                      medium: 'badge-high', high: 'badge-danger' }[r];
+        return `<span class="badge ${cls} text-capitalize">${r}</span>`;
+      } },
+
+    { title: 'Duration', field: 'duration', minWidth: 110, hozAlign: 'right',
+      sorter: 'number', formatter: fmtDur },
+
+    // S7 P2 (#5): was `sorter: 'string'` over a *formatted* date, which sorted
+    // "Aug 5, 2026" lexically — month name first, so April preceded August and
+    // every year collapsed together. Sorts on the resolved Date instead, via
+    // the same `scanDate` fallback chain the formatter uses (scanned_at →
+    // start_time → created_at); a row with no usable date sorts last rather
+    // than becoming NaN and landing arbitrarily.
+    { title: 'Scanned At', field: 'scanned_at', minWidth: 190, widthGrow: 1,
+      sorter: (a, b, aRow, bRow) => {
+        const da = scanDate(aRow.getData()), db = scanDate(bRow.getData());
+        if (!da && !db) return 0;
+        if (!da) return -1;
+        if (!db) return 1;
+        return da.getTime() - db.getTime();
+      },
+      formatter: fmtDate },
+
+    // Actions: no field — it renders from row data and must not collide with
+    // the '#' column's `id` (see the Risk note above).
+    // Widened for the export control added in S7 P5 #6 (four icons, not three).
+    { title: '', width: 146, hozAlign: 'right',
+      headerSort: false, formatter: fmtActions, cellClick: () => {} },
+  ],
+  dataLoaded(data) {
+    document.getElementById('scansSubtitle').textContent =
+      data.length + ' scan' + (data.length !== 1 ? 's' : '') + ' recorded';
+    // Apply a ?q= seeded filter once rows exist — setFilter before the ajax
+    // load resolves would be discarded by the incoming data.
+    if (filterState.search) applyFilters();
+  },
+  dataFiltered(filters, rows) {
+    document.getElementById('tableEmpty').hidden = rows.length > 0;
+    updateFilterCount(rows.length);
+  },
+  renderComplete() {
+    if (NEW_ID) {
+      const row = table.getRow(r => r.getData().id === NEW_ID);
+      if (row) row.getElement().scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+});
+
+/* ── Filters ───────────────────────────────────────────────────────
+   All filters are applied together through ONE filter function. The previous
+   page registered them separately, so setting a second filter silently
+   replaced the first and the toolbar appeared not to work.                   */
+const filterState = {
+  // Seeded from ?q= so "filter by target" links arrive already filtered.
+  search: document.getElementById('globalSearch').value.trim().toLowerCase(),
+  risk: '', ports: '', range: '', date: '',
+};
+
+function matchesSearch(d, term) {
+  if (!term) return true;
+  const dt = scanDate(d);
+  const haystack = [
+    d.target,
+    `${d.start_port}-${d.end_port}`,
+    `${d.start_port}–${d.end_port}`,
+    dt ? dt.toLocaleString() : '',
+    String(d.id),
+  ].join(' ').toLowerCase();
+  return haystack.includes(term);
+}
+
+function matchesRisk(d, level) {
+  return !level || riskOf(d) === level;
+}
+
+function matchesPorts(d, mode) {
+  const n = d.open_count || 0;
+  switch (mode) {
+    case 'none': return n === 0;
+    case 'some': return n > 0;
+    case 'many': return n >= 10;
+    default:     return true;
+  }
+}
+
+function matchesRange(d, mode) {
+  const s = d.start_port, e = d.end_port;
+  switch (mode) {
+    case 'common': return s === 1 && e === 1024;
+    case 'full':   return s === 1 && e === 65535;
+    case 'custom': return !(s === 1 && (e === 1024 || e === 65535));
+    default:       return true;
+  }
+}
+
+function matchesDate(d, mode) {
+  if (!mode) return true;
+  const dt = scanDate(d);
+  if (!dt) return false;
+  const hours = { '24h': 24, '7d': 24 * 7, '30d': 24 * 30 }[mode];
+  return (Date.now() - dt.getTime()) <= hours * 3600 * 1000;
+}
+
+function combinedFilter(data) {
+  return matchesSearch(data, filterState.search)
+      && matchesRisk(data,   filterState.risk)
+      && matchesPorts(data,  filterState.ports)
+      && matchesRange(data,  filterState.range)
+      && matchesDate(data,   filterState.date);
+}
+
+function applyFilters() {
+  table.setFilter(combinedFilter);
+}
+
+function activeFilterCount() {
+  return Object.values(filterState).filter(Boolean).length;
+}
+
+function updateFilterCount(shown) {
+  const el = document.getElementById('filterCount');
+  const n = activeFilterCount();
+  if (!n) { el.hidden = true; return; }
+  el.hidden = false;
+  el.textContent = `${shown} match${shown === 1 ? '' : 'es'} · ${n} filter${n === 1 ? '' : 's'} active`;
+}
+
+document.getElementById('globalSearch').addEventListener('input', function () {
+  filterState.search = this.value.trim().toLowerCase();
+  applyFilters();
+});
+
+[['riskFilter', 'risk'], ['portsFilter', 'ports'],
+ ['rangeFilter', 'range'], ['dateFilter', 'date']].forEach(([id, key]) => {
+  document.getElementById(id).addEventListener('change', function () {
+    filterState[key] = this.value;
+    applyFilters();
+  });
+});
+
+/* ── Clear filters ─────────────────────────────────────────────── */
+function clearAll() {
+  Object.keys(filterState).forEach(k => filterState[k] = '');
+  table.clearFilter();
+  document.getElementById('globalSearch').value = '';
+  ['riskFilter', 'portsFilter', 'rangeFilter', 'dateFilter']
+    .forEach(id => document.getElementById(id).value = '');
+  updateFilterCount(table.getDataCount());
+}
+document.getElementById('clearFilters').addEventListener('click', clearAll);
+document.getElementById('clearFiltersLink').addEventListener('click', e => { e.preventDefault(); clearAll(); });
+
+/* Export moved to the row actions (S7 P5 #6) — the page-level buttons and
+   their `table.download()` handlers are gone. That call serialised the table
+   widget, so it could only ever produce the scan LIST; the row menu links to
+   /scans/{id}/export/{fmt}, which reads the scan itself. */
+
+/* ── Delete ────────────────────────────────────────────────────── */
+function confirmDelete(id, event) {
+  event.stopPropagation();
+  if (!confirm(`Delete scan #${id}?`)) return;
+  fetch(`/scans/${id}/delete`, { method: 'POST' })
+    .then(r => { if (r.redirected || r.ok) { table.setData('/api/scans/data'); } });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Sign in{% endblock %}
+
+{% block card %}
+  <h1 class="auth-title">Sign in</h1>
+  <p class="auth-sub">Your scans are encrypted until you do.</p>
+
+  {% if timed_out %}
+    {#- Said explicitly: an unexplained return to the login screen reads as the
+        app having lost the session for no reason. -#}
+    <div class="auth-alert auth-alert-warning" role="status">
+      <p>You were signed out after 30 minutes of inactivity.</p>
+    </div>
+  {% endif %}
+
+  {% if error %}
+    <div class="auth-alert auth-alert-danger" role="alert">
+      <p>{{ error }}</p>
+    </div>
+  {% endif %}
+
+  <form method="post" action="/login" novalidate>
+    <div class="auth-field">
+      <label for="username">Username</label>
+      <input class="auth-input auth-input-mono" id="username" name="username"
+             value="{{ username or '' }}" autocomplete="username"
+             autocapitalize="none" spellcheck="false" autofocus required />
+    </div>
+    <div class="auth-field">
+      <label for="password">Password</label>
+      <input class="auth-input" id="password" name="password" type="password"
+             autocomplete="current-password" required />
+    </div>
+    <button class="auth-btn" type="submit">Unlock</button>
+  </form>
+
+  <p class="auth-hint">No account? <a href="/signup">Create one</a></p>
+{% endblock %}

@@ -1,0 +1,352 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+
+{#- S8 P7. The Overview page, rebuilt against the approved console prototype.
+
+    WHAT CHANGED, AND WHY. S7 P5 made this page rank by risk instead of
+    recency, which was right, but it ranked the wrong NOUN: its main panel
+    listed *scans* ordered by finding count. That answers "which run was
+    worst" — a question about Argus' own history. An operator opening this page
+    mid-engagement is triaging problems, so the panel now lists the findings
+    themselves, already one row per identity (a host scanned eight times with
+    the same open telnet port is one problem, not eight).
+
+    The page reads top-down as: what is worst (alert) -> where things stand
+    (strip) -> what to act on (findings) -> what is happening (activity) ->
+    what is exposed (services).
+
+    NO JAVASCRIPT. Chart.js was deleted in S7 P5 and does not come back; the
+    activity chart is inline SVG whose geometry is computed in the route, so
+    the page renders complete with scripting off. -#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Overview</h1>
+    <p class="page-subtitle">
+      {% if stats.total_scans %}
+        <span class="mono">{{ stats.total_scans }}</span> scan{{ '' if stats.total_scans == 1 else 's' }} ·
+        <span class="mono">{{ stats.total_devices }}</span> host{{ '' if stats.total_devices == 1 else 's' }} remembered
+        {%- if stats.last_scan_time %} · last activity {{ stats.last_scan_time | dt }}{% endif %}
+      {% else %}
+        No scans recorded yet
+      {% endif %}
+    </p>
+  </div>
+  <a href="/scan" class="btn btn-primary">
+    <i class="bi bi-radar me-2"></i>New Scan
+  </a>
+</div>
+
+{% if stats.total_scans %}
+
+{#- ── Alert bar ──────────────────────────────────────────────────────
+    Names the single worst thing present. "23 findings" is a number; "this
+    host exposes telnet with a plaintext login banner" is an instruction.
+
+    Rendered only when something is actually open. A clean project shows NO
+    bar rather than a green "all clear" one — Argus knows what it scanned, not
+    what it missed, and a reassuring banner would claim the second. -#}
+{% if lead %}
+<div class="alert-lead">
+  <span class="pill pill-sev-{{ lead.severity_class }}">
+    {{ lead.severity or 'Unrated' }}
+  </span>
+  <span class="alert-lead-text">
+    <span class="mono">{{ lead.host }}</span>
+    {%- if lead.port is not none %} on port <span class="mono">{{ lead.port }}</span>{% endif %}:
+    {{ lead.name }}
+    {%- if not lead.confirmed %}
+      <span class="alert-lead-caveat">— inferred from a service banner, verify before acting</span>
+    {% endif %}
+  </span>
+  <a href="/findings" class="alert-lead-link">
+    Review findings <i class="bi bi-arrow-right"></i>
+  </a>
+</div>
+{% endif %}
+
+{#- ── Status strip ───────────────────────────────────────────────────
+    Four flat cells, one border, no card shadows. Each carries a delta against
+    the previous 7 days — a figure that moved is worth more than a figure that
+    is merely large, and "3 today" is what tells you whether the engagement is
+    live. -#}
+<div class="strip">
+  <div class="st">
+    <span class="st-l">Open findings</span>
+    <span class="st-v">
+      <span class="mono">{{ open_count }}</span>
+      {#- Text arrows, not icon glyphs: the Lucide shim (P4 #13) maps only the
+          `bi-*` names it was built for, and the up-arrow icon is not among them —
+          it renders as an empty box. A literal triangle needs no icon set. -#}
+      {%- if deltas.findings > 0 %}
+        <span class="st-d up" title="vs the previous {{ deltas.window }} days">
+          &#9650; {{ deltas.findings }}</span>
+      {%- elif deltas.findings < 0 %}
+        <span class="st-d dn" title="vs the previous {{ deltas.window }} days">
+          &#9660; {{ deltas.findings | abs }}</span>
+      {%- else %}
+        <span class="st-d fl" title="unchanged vs the previous {{ deltas.window }} days">—</span>
+      {%- endif %}
+    </span>
+    <span class="st-m">
+      {{ stats.confirmed_vulnerabilities }} confirmed ·
+      {{ stats.potential_vulnerabilities }} potential
+    </span>
+  </div>
+
+  <div class="st">
+    <span class="st-l">Hosts affected</span>
+    <span class="st-v"><span class="mono">{{ stats.hosts_with_vulns }}</span></span>
+    <span class="st-m">
+      {% if stats.total_devices %}of {{ stats.total_devices }} seen{% else %}none seen yet{% endif %}
+    </span>
+  </div>
+
+  <div class="st">
+    <span class="st-l">Open ports</span>
+    <span class="st-v"><span class="mono">{{ stats.total_open_ports }}</span></span>
+    <span class="st-m">across all scans</span>
+  </div>
+
+  <div class="st">
+    <span class="st-l">Scans run</span>
+    <span class="st-v">
+      <span class="mono">{{ stats.total_scans }}</span>
+      {#- Neutral in both directions, unlike the findings delta above: running
+          more scans is neither good nor bad news, it is just activity. -#}
+      {%- if deltas.scans > 0 %}
+        <span class="st-d fl" title="vs the previous {{ deltas.window }} days">
+          &#9650; {{ deltas.scans }}</span>
+      {%- elif deltas.scans < 0 %}
+        <span class="st-d fl" title="vs the previous {{ deltas.window }} days">
+          &#9660; {{ deltas.scans | abs }}</span>
+      {%- else %}
+        <span class="st-d fl">—</span>
+      {%- endif %}
+    </span>
+    <span class="st-m">
+      {{ stats.last_scan_time | dt if stats.last_scan_time else '—' }}
+    </span>
+  </div>
+</div>
+
+{#- ── Findings + activity ────────────────────────────────────────── -#}
+<div class="dash-two">
+
+  <div class="surface">
+    <div class="card-head">
+      <div>
+        <h2 class="card-title">
+          Open findings
+          <span class="card-count">· {{ open_count }} open</span>
+        </h2>
+        <p class="card-sub">Worst first, one row per issue</p>
+      </div>
+      <a href="/findings" class="btn btn-ghost btn-sm">
+        View all <i class="bi bi-arrow-right ms-1"></i>
+      </a>
+    </div>
+
+    {% if findings %}
+    <div class="table-wrap">
+      <table class="projects-table findings-table dash-findings">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Host</th>
+            <th>Finding</th>
+            <th>Service</th>
+            <th>Age</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for f in findings %}
+          <tr>
+            <td>
+              {#- The same `pill-sev-*` scale as /findings and the host pane.
+                  Unrated is its own class, never green. -#}
+              <span class="pill pill-sev-{{ f.severity_class }}">
+                {{ f.severity or 'Unrated' }}
+              </span>
+            </td>
+            <td class="mono">
+              <a href="/hosts/{{ f.host }}" class="dash-host-link">{{ f.host }}</a>
+            </td>
+            <td class="dash-find-name" title="{{ f.name }}">{{ f.name }}</td>
+            <td class="svc-cell">
+              {% if f.service %}
+              <span class="svc-chip svc-risk-{{ f.service_class }}">{{ f.service }}</span>
+              {% endif %}
+              {% if f.port is not none %}<span class="svc-port">:{{ f.port }}</span>{% endif %}
+              {% if not f.service and f.port is none %}<span class="zero">—</span>{% endif %}
+            </td>
+            {#- Relative age, with the absolute timestamp on hover: "5d" is what
+                the column is asking, and the full date is what you need once
+                you want to line it up against a scan. -#}
+            <td class="dash-age" title="{{ f.last_seen | dt if f.last_seen else '' }}">
+              {{ f.last_seen | age }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="table-empty">
+      <i class="bi bi-shield-check"></i>
+      <p>Nothing open in {{ stats.total_scans }} scan{{ '' if stats.total_scans == 1 else 's' }}.</p>
+      <p class="table-empty-sub">
+        That is what these scans found — not proof the hosts are clean.
+      </p>
+    </div>
+    {% endif %}
+  </div>
+
+  {#- Activity. A small side panel, deliberately: it reports what has been
+      HAPPENING, which is context for the findings beside it rather than the
+      lead. Two series scaled against their own peaks — scans and findings
+      count different things, and a shared axis would invite reading one as a
+      fraction of the other. -#}
+  <div class="surface">
+    <div class="card-head">
+      <div>
+        <h2 class="card-title">Activity</h2>
+        <p class="card-sub">Last {{ activity_days }} days</p>
+      </div>
+    </div>
+    <div class="card-body">
+      {% if peak_scans or peak_finds %}
+      <div class="chart-box">
+        <svg class="chart" viewBox="0 0 300 110" preserveAspectRatio="none"
+             role="img"
+             aria-label="Scans and findings per day over the last {{ activity_days }} days.
+                         Peak {{ peak_scans }} scan{{ '' if peak_scans == 1 else 's' }} and
+                         {{ peak_finds }} finding{{ '' if peak_finds == 1 else 's' }} in a day.">
+          {#- Two gridlines behind the data, in the same token the table borders
+              use, so the chart sits in the page rather than on it. The
+              baseline itself is drawn last, over the bars. -#}
+          <g class="chart-grid">
+            <line x1="6" y1="26" x2="294" y2="26"/>
+            <line x1="6" y1="56" x2="294" y2="56"/>
+          </g>
+
+          {#- Plot geometry. The band is inset from the viewBox on both sides so
+              the first and last bars sit INSIDE the panel rather than flush
+              against its padding, and every mark is derived from these three
+              numbers — change the inset and the bars, line and gridlines all
+              move together. -#}
+          {% set pad = 6 %}
+          {% set band = (300 - pad * 2) / activity_days %}
+          {% set floor = 86 %}
+
+          <g class="chart-bars">
+            {% for d in activity %}
+              {% if d.scans %}
+              <rect x="{{ (pad + loop.index0 * band + band * 0.16) | round(2) }}"
+                    y="{{ (floor - d.scan_pct * 0.78) | round(2) }}"
+                    width="{{ (band * 0.68) | round(2) }}"
+                    height="{{ (d.scan_pct * 0.78) | round(2) }}"
+                    rx="1"><title>{{ d.day }}: {{ d.scans }} scan{{ '' if d.scans == 1 else 's' }}</title></rect>
+              {% endif %}
+            {% endfor %}
+          </g>
+
+          {#- Findings line, over the bars, its points centred on each band so
+              a peak sits above the bar it belongs to. Only drawn when
+              something was found at all — a line pinned flat to the baseline
+              is visually identical to a broken series, so the legend drops the
+              Findings key too rather than labelling an invisible mark. -#}
+          {% if peak_finds %}
+          <polyline class="chart-line" fill="none"
+                    points="{% for d in activity %}{{ (pad + loop.index0 * band + band * 0.5) | round(2) }},{{ (floor - d.find_pct * 0.78) | round(2) }} {% endfor %}"/>
+          {% endif %}
+
+          <line class="chart-axis" x1="{{ pad }}" y1="{{ floor }}" x2="{{ 300 - pad }}" y2="{{ floor }}"/>
+        </svg>
+      </div>
+
+      <div class="chart-legend">
+        <span class="legend-item">
+          <span class="legend-key legend-key-scans"></span>Scans
+        </span>
+        {% if peak_finds %}
+        <span class="legend-item">
+          <span class="legend-key legend-key-finds"></span>Findings
+        </span>
+        {% endif %}
+        <span class="legend-range">
+          {{ activity[0].day }} – {{ activity[-1].day }}
+        </span>
+      </div>
+      {% else %}
+      <div class="chart-empty">
+        <p>No scans in the last {{ activity_days }} days.</p>
+        <p class="chart-empty-sub">
+          Earlier history is on the <a href="/scans">Scans</a> page.
+        </p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{#- ── Exposure ─────────────────────────────────────────────────────── -#}
+<div class="surface">
+  <div class="card-head">
+    <div>
+      <h2 class="card-title">Most exposed services</h2>
+      <p class="card-sub">Coloured by service risk, not by rank</p>
+    </div>
+  </div>
+
+  {% if exposure %}
+  <div class="svc-list">
+    {% for row in exposure %}
+    <div class="svc-row">
+      {#- Titled because the name truncates to one line rather than wrapping:
+          a clipped service must still be readable. -#}
+      <span class="svc-name mono" title="{{ row.service }}">{{ row.service }}</span>
+      <span class="svc-bar">
+        {#- Width is relative to the most common service, so the top row is
+            always full-width and the rest are read against it. -#}
+        <span class="svc-fill svc-fill-{{ row.risk_class }}" style="width: {{ row.pct }}%"></span>
+      </span>
+      <span class="svc-count mono">{{ row.count }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="svc-note">
+    An exposed telnet matters more than a common http. Unrecognised services
+    stay grey rather than being called safe.
+  </p>
+  {% else %}
+  <div class="table-empty">
+    <i class="bi bi-bar-chart"></i>
+    <p>No open ports recorded yet.</p>
+  </div>
+  {% endif %}
+</div>
+
+{% else %}
+{#- ── First run ───────────────────────────────────────────────────────
+     A fresh install has nothing to rank, so the page becomes onboarding
+     rather than a grid of zeroes pretending to be data. -#}
+<div class="surface dash-onboard">
+  <span class="dash-onboard-icon"><i class="bi bi-radar"></i></span>
+  <h2 class="dash-onboard-title">Nothing scanned yet</h2>
+  <p class="dash-onboard-text">
+    Run a port scan against a host you are authorised to test, or map the
+    devices on your local network. Results collect here.
+  </p>
+  <div class="dash-onboard-actions">
+    <a href="/scan" class="btn btn-primary">
+      <i class="bi bi-radar me-2"></i>Run a scan
+    </a>
+    <a href="/network-discovery" class="btn btn-ghost">
+      <i class="bi bi-diagram-3 me-2"></i>Discover network
+    </a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
