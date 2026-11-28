@@ -29,7 +29,7 @@ the dashboard works fully offline / in air-gapped environments.
 
 ```bash
 # Clone
-git clone https://github.com/FANATICAL-SCOUT/Argus.git
+git clone https://github.com/aatheswaran-s/Argus.git
 cd Argus
 
 # Install with web dependencies

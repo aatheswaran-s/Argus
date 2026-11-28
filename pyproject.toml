@@ -39,8 +39,8 @@ dev = [
 argus = "backend.cli.main:main"
 
 [project.urls]
-Homepage = "https://github.com/FANATICAL-SCOUT/Argus"
-Repository = "https://github.com/FANATICAL-SCOUT/Argus"
+Homepage = "https://github.com/aatheswaran-s/Argus"
+Repository = "https://github.com/aatheswaran-s/Argus"
 
 [tool.setuptools.packages.find]
 where = ["."]
